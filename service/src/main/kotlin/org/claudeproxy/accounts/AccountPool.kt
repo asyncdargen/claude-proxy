@@ -25,9 +25,10 @@ class AccountPool {
         private set
 
     suspend fun reload() {
-        val loaded = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
-        mutex.withLock { accounts = loaded }
-        log.info("Loaded {} accounts", loaded.size)
+        mutex.withLock {
+            accounts = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
+            log.info("Loaded {} accounts", accounts.size)
+        }
     }
 
     suspend fun snapshot(): List<AccountRuntime> = mutex.withLock { accounts.values.sortedBy { it.priority } }
@@ -219,18 +220,52 @@ class AccountPool {
         log.warn("Account {} hard rate-limited until {}", id, until)
     }
 
-    suspend fun updateSecretInMemory(id: Int, secret: AccountSecret, health: AccountHealth) {
-        mutex.withLock {
-            val cur = accounts[id] ?: return@withLock
-            accounts = accounts + (id to cur.copy(secret = secret, health = health))
-        }
+    /** Serialize the credential check and both writes with reauthorization and reload. */
+    internal suspend fun saveRefresh(expected: AccountRuntime, secret: AccountSecret, accountUuid: String?): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        if (!AccountRepo.updateRefreshedCredentials(cur, secret)) return@withLock false
+        accounts = accounts + (cur.id to cur.copy(secret = secret, health = AccountHealth.OK))
+        if (accountUuid != null) fillAccountUuid(cur.id, accountUuid)
+        true
     }
 
-    suspend fun setAccountUuid(id: Int, accountUuid: String) {
-        mutex.withLock {
-            val cur = accounts[id] ?: return@withLock
-            accounts = accounts + (id to cur.copy(accountUuid = accountUuid))
+    internal suspend fun saveCredentialHealth(expected: AccountRuntime, health: AccountHealth): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        if (!AccountRepo.updateCredentialHealth(cur, health)) return@withLock false
+        accounts = accounts + (cur.id to cur.copy(health = health))
+        true
+    }
+
+    internal suspend fun saveProfileUuid(expected: AccountRuntime, accountUuid: String): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        fillAccountUuid(cur.id, accountUuid)
+    }
+
+    private fun fillAccountUuid(id: Int, accountUuid: String): Boolean {
+        val cur = accounts.getValue(id)
+        if (cur.accountUuid != null || !AccountRepo.fillAccountUuid(cur, accountUuid)) return false
+        accounts = accounts + (id to cur.copy(accountUuid = accountUuid))
+        return true
+    }
+
+    private fun currentCredentials(expected: AccountRuntime): AccountRuntime? =
+        accounts[expected.id]?.takeIf { it.type == expected.type && it.secret == expected.secret }
+
+    internal suspend fun reauthorize(
+        expected: AccountRuntime, accountUuid: String, secret: AccountSecret,
+    ): Boolean = mutex.withLock {
+        val cur = accounts[expected.id]?.takeUnless { it.isApiKey } ?: return@withLock false
+        // For a legacy row, the lookup proved the identity of the old credentials. Use the
+        // proof only while those credentials are current, unless the same identity was backfilled.
+        val expectedUuid = cur.accountUuid
+        if (expectedUuid != null) {
+            if (!expectedUuid.equals(accountUuid, ignoreCase = true)) return@withLock false
+        } else if (expected.accountUuid != null || currentCredentials(expected) == null) {
+            return@withLock false
         }
+        val type = AccountRepo.reauthorize(cur, accountUuid, secret) ?: return@withLock false
+        accounts = accounts + (cur.id to cur.copy(type = type, secret = secret, accountUuid = accountUuid, health = AccountHealth.OK))
+        true
     }
 
     suspend fun setHealth(id: Int, health: AccountHealth) {

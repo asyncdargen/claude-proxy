@@ -97,7 +97,9 @@ published as `sha-<short>`). **Update:** `docker compose pull && docker compose 
 - **Account types:** OAuth (access + refresh, auto-refreshed in the background), OAuth static
   (access only), API key (`x-api-key`).
 - **Add accounts in the UI** by pasting a credential, or through the **Login with Claude** OAuth
-  (PKCE) flow.
+  (PKCE) flow. Use **Edit → Re-authorize** and sign in to the same Anthropic account to replace its
+  credentials while keeping its settings and usage history. If the existing account's identity
+  cannot be verified from its old token, enter its verified Account UUID under **Identity** first.
 - **Secrets encrypted at rest** with AES-256-GCM under your `MASTER_KEY`.
 
 **Multi-user**
