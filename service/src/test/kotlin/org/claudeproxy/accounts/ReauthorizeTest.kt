@@ -72,8 +72,8 @@ class ReauthorizeTest {
     }
 
     @Test fun `login swaps credentials for the same UUID and keeps the stored account configuration`() = testApplication {
-        val id = account(uuid)
-        AccountRepo.setProxy(id, ProxyType.HTTP, "127.0.0.1", server.address.port, null, null)
+        val proxy = AccountProxyUpdate(ProxyType.HTTP, "127.0.0.1", server.address.port, null, null)
+        val id = account(uuid, proxy = proxy)
         AccountRepo.updateHealth(id, AccountHealth.REFRESH_FAILED)
         server.createContext("/token") { exchange ->
             // HTTP proxy requests use an absolute form. No network or provider account is needed.
@@ -249,9 +249,10 @@ class ReauthorizeTest {
         setBody("""{"state":"$state","code":"$code"}""")
     }
 
-    private fun account(accountUuid: String?, ownerId: Int? = null) = AccountRepo.create(
+    private fun account(accountUuid: String?, ownerId: Int? = null, proxy: AccountProxyUpdate? = null) = AccountRepo.create(
         name = "claude", type = AccountType.OAUTH, groupId = null, priority = 1,
         threshold = 0.99, kind = AccountKind.MAX, secret = old, createdBy = null, ownerId = ownerId, accountUuid = accountUuid,
+        proxy = proxy,
     )
 
     private fun profile(uuid: String) = """{"account":{"uuid":"$uuid"}}"""

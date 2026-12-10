@@ -3,6 +3,7 @@ package org.claudeproxy.accounts
 import org.claudeproxy.db.AccountLimits
 import org.claudeproxy.db.AccountSecrets
 import org.claudeproxy.db.Accounts
+import org.claudeproxy.db.Users
 import org.claudeproxy.model.AccountDto
 import org.claudeproxy.model.AccountHealth
 import org.claudeproxy.model.AccountKind
@@ -20,11 +21,20 @@ import org.claudeproxy.model.OverageDto
 import org.claudeproxy.model.OverageState
 import org.claudeproxy.model.WindowLimitDto
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.greater
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inSubQuery
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNotNull
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
 import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.upsert
+import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.statements.UpdateBuilder
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 import org.claudeproxy.repo.Totals
@@ -38,6 +48,7 @@ data class AccountRuntime(
     val apiKeyMode: ApiKeyMode = ApiKeyMode.CLAUDE_CODE,
     val groupId: Int?,
     val ownerId: Int?,
+    val sharedUntil: Instant? = null,
     val priority: Int,
     val threshold: Double,
     val kind: AccountKind = AccountKind.NONE,
@@ -57,6 +68,9 @@ data class AccountRuntime(
     val proxy: AccountProxy? = null,
 ) {
     val isApiKey: Boolean get() = type == AccountType.API_KEY
+
+    internal fun hasBorrowableSnapshot(now: Instant): Boolean =
+        ownerId != null && sharedUntil?.isAfter(now) == true && baseUrl.isNullOrBlank() && proxy == null
 
     /** Upstream this account talks to, when it is not api.anthropic.com (API keys only). */
     val upstreamBaseUrl: String? get() = baseUrl?.takeIf { isApiKey && it.isNotBlank() }?.trimEnd('/')
@@ -89,7 +103,7 @@ data class AccountRuntime(
         return AccountDto(
             id = id, name = name, type = type.name, apiKeyMode = apiKeyMode.name,
             baseUrl = upstreamBaseUrl, apiAuthStyle = apiAuthStyle.name,
-            groupId = groupId, ownerId = ownerId, priority = priority,
+            groupId = groupId, ownerId = ownerId, sharedUntil = sharedUntil?.takeIf { it.isAfter(Instant.now()) }?.toString(), priority = priority,
             threshold = threshold, kind = kind.name, enabled = enabled,
             overThreshold = overThreshold,
             health = health.name,
@@ -155,6 +169,13 @@ fun generateDeviceId(): String {
 private fun normalizeDeviceId(current: String?): String =
     current?.takeIf { HEX64.matches(it) } ?: generateDeviceId()
 
+/** A null password keeps the stored one; an empty password clears it. */
+data class AccountProxyUpdate(
+    val type: ProxyType, val host: String?, val port: Int?, val username: String?, val password: String?,
+)
+
+enum class AccountWriteResult { UPDATED, NOT_FOUND, SHARING_CONFLICT, OWNER_DISABLED }
+
 object AccountRepo {
 
     fun loadAll(): List<Pair<AccountRuntime, Instant>> = transaction {
@@ -188,6 +209,7 @@ object AccountRepo {
                 apiKeyMode = ApiKeyMode.fromString(row[Accounts.apiKeyMode]) ?: ApiKeyMode.CLAUDE_CODE,
                 groupId = row[Accounts.groupId],
                 ownerId = row[Accounts.ownerId],
+                sharedUntil = row[Accounts.sharedUntil],
                 priority = row[Accounts.priority],
                 threshold = row[Accounts.threshold],
                 kind = AccountKind.fromString(row[Accounts.kind]) ?: AccountKind.NONE,
@@ -215,20 +237,19 @@ object AccountRepo {
         return AccountProxy(type, host, port, row[Accounts.proxyUsername], password)
     }
 
-    /**
-     * Replace an account's proxy. [password] null keeps the stored one (the UI never sees it, so an
-     * edit that does not touch the field must not wipe it); "" clears it.
-     */
-    fun setProxy(id: Int, type: ProxyType, host: String?, port: Int?, username: String?, password: String?) = transaction {
-        Accounts.update({ Accounts.id eq id }) {
-            it[proxyType] = type.name
-            if (type == ProxyType.NONE) {
-                it[proxyHost] = null; it[proxyPort] = null; it[proxyUsername] = null; it[proxyPasswordCipher] = null
-            } else {
-                it[proxyHost] = host?.trim()
-                it[proxyPort] = port
-                it[proxyUsername] = username?.trim()?.ifEmpty { null }
-                if (password != null) it[proxyPasswordCipher] = password.ifEmpty { null }?.let { p -> Secrets.crypto.encrypt(p) }
+    private fun UpdateBuilder<*>.writeProxy(proxy: AccountProxyUpdate) {
+        this[Accounts.proxyType] = proxy.type.name
+        if (proxy.type == ProxyType.NONE) {
+            this[Accounts.proxyHost] = null
+            this[Accounts.proxyPort] = null
+            this[Accounts.proxyUsername] = null
+            this[Accounts.proxyPasswordCipher] = null
+        } else {
+            this[Accounts.proxyHost] = proxy.host?.trim()
+            this[Accounts.proxyPort] = proxy.port
+            this[Accounts.proxyUsername] = proxy.username?.trim()?.ifEmpty { null }
+            if (proxy.password != null) {
+                this[Accounts.proxyPasswordCipher] = proxy.password.ifEmpty { null }?.let(Secrets.crypto::encrypt)
             }
         }
     }
@@ -256,6 +277,46 @@ object AccountRepo {
         Accounts.selectAll().where { (Accounts.id eq id) and (Accounts.ownerId eq userId) }.any()
     }
 
+    private fun defaultEgress() =
+        (Accounts.baseUrl.isNull() or (Accounts.baseUrl eq "")) and (Accounts.proxyType eq ProxyType.NONE.name)
+
+    /**
+     * Recheck an in-memory routing plan against current ownership, egress and share expiry.
+     * Read only the account IDs and their owners. No credentials enter this query.
+     */
+    internal fun borrowableOwners(ids: List<Int>, now: Instant): Map<Int, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        return transaction {
+            val enabledUsers = Users.select(Users.id).where { Users.enabled eq true }
+            Accounts.select(Accounts.id, Accounts.ownerId).where {
+                (Accounts.id inList ids) and (Accounts.ownerId inSubQuery enabledUsers) and
+                    (Accounts.enabled eq true) and (Accounts.sharedUntil greater now) and defaultEgress()
+            }.associate { it[Accounts.id] to checkNotNull(it[Accounts.ownerId]) }
+        }
+    }
+
+    /** Lend the bound personal account [id] until [until]; null stops sharing. */
+    fun setSharedUntil(id: Int, ownerId: Int, until: Instant?): AccountWriteResult = transaction {
+        val bound = (Accounts.id eq id) and (Accounts.ownerId eq ownerId)
+        if (until != null) {
+            // Serialize with the user disable/offboard transaction before touching the account row.
+            val owner = Users.select(Users.enabled).where { Users.id eq ownerId }.forUpdate().firstOrNull()
+                ?: return@transaction AccountWriteResult.NOT_FOUND
+            if (!owner[Users.enabled]) return@transaction AccountWriteResult.OWNER_DISABLED
+        }
+        val allowed = if (until == null) bound else bound and defaultEgress()
+        when {
+            Accounts.update({ allowed }) { it[sharedUntil] = until } > 0 -> AccountWriteResult.UPDATED
+            Accounts.select(Accounts.id).where { bound }.any() -> AccountWriteResult.SHARING_CONFLICT
+            else -> AccountWriteResult.NOT_FOUND
+        }
+    }
+
+    /** Called in the same transaction that disables the owner. */
+    internal fun revokeShares(ownerId: Int) {
+        Accounts.update({ (Accounts.ownerId eq ownerId) and Accounts.sharedUntil.isNotNull() }) { it[sharedUntil] = null }
+    }
+
     /** Detach global accounts created by [userId] so the user can be deleted (Postgres FK). */
     fun clearCreatedBy(userId: Int) = transaction {
         Accounts.update({ Accounts.createdBy eq userId }) { it[createdBy] = null }
@@ -269,6 +330,7 @@ object AccountRepo {
         apiKeyMode: ApiKeyMode = ApiKeyMode.CLAUDE_CODE,
         baseUrl: String? = null,
         apiAuthStyle: ApiAuthStyle = ApiAuthStyle.X_API_KEY,
+        proxy: AccountProxyUpdate? = null,
     ): Int = transaction {
         val api = type == AccountType.API_KEY
         val id = Accounts.insert {
@@ -290,6 +352,7 @@ object AccountRepo {
             it[Accounts.accountUuid] = accountUuid
             it[Accounts.createdBy] = createdBy
             it[createdAt] = Instant.now()
+            if (proxy != null) it.writeProxy(proxy)
         }[Accounts.id]
         AccountSecrets.insert {
             it[accountId] = id
@@ -305,12 +368,23 @@ object AccountRepo {
         apiKeyMode: ApiKeyMode? = null,
         baseUrl: String? = null,
         apiAuthStyle: ApiAuthStyle? = null,
-    ) = transaction {
-        // an edit that only touches the proxy (saved separately) has nothing for this UPDATE
+        ownerId: Int? = null,
+        proxy: AccountProxyUpdate? = null,
+    ): AccountWriteResult = transaction {
+        val bound = (Accounts.id eq id) and (Accounts.ownerId eq ownerId)
         val touches = clearGroup || listOf(name, groupId, priority, threshold, kind, enabled, apiKeyMode, baseUrl,
-            apiAuthStyle, overThreshold, deviceId, accountUuid).any { it != null }
-        if (!touches) return@transaction
-        Accounts.update({ Accounts.id eq id }) {
+            apiAuthStyle, overThreshold, deviceId, accountUuid, proxy).any { it != null }
+        if (!touches) return@transaction if (Accounts.select(Accounts.id).where { bound }.any()) {
+            AccountWriteResult.UPDATED
+        } else AccountWriteResult.NOT_FOUND
+
+        // Share writes have the reciprocal egress check. Both predicates sit on the same row
+        // as the writes, so a concurrent owner/admin edit cannot commit an unsafe combination.
+        val addsCustomEgress = !baseUrl.isNullOrBlank() || (proxy != null && proxy.type != ProxyType.NONE)
+        val allowed = if (addsCustomEgress) bound and
+            (Accounts.ownerId.isNull() or Accounts.sharedUntil.isNull() or (Accounts.sharedUntil lessEq Instant.now()))
+        else bound
+        val updated = Accounts.update({ allowed }) {
             if (name != null) it[Accounts.name] = name
             if (clearGroup) it[Accounts.groupId] = null else if (groupId != null) it[Accounts.groupId] = groupId
             if (priority != null) it[Accounts.priority] = priority
@@ -325,6 +399,12 @@ object AccountRepo {
             if (deviceId != null) it[Accounts.deviceId] = deviceId
             // "" clears it (an operator undoing a wrong value); null leaves it alone
             if (accountUuid != null) it[Accounts.accountUuid] = accountUuid.trim().lowercase().ifBlank { null }
+            if (proxy != null) it.writeProxy(proxy)
+        }
+        when {
+            updated > 0 -> AccountWriteResult.UPDATED
+            Accounts.select(Accounts.id).where { bound }.any() -> AccountWriteResult.SHARING_CONFLICT
+            else -> AccountWriteResult.NOT_FOUND
         }
     }
 
