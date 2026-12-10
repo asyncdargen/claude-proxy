@@ -14,17 +14,20 @@ export interface AccountApi {
   refreshAll: () => Promise<PoolStats>;
   oauthStart: () => Promise<{ authorizeUrl: string; state: string }>;
   oauthComplete: (b: unknown) => Promise<PoolStats>;
+  oauthReauthStart: (id: number) => Promise<{ authorizeUrl: string; state: string }>;
   oauthReauth: (id: number, b: unknown) => Promise<PoolStats>;
 }
 
 export const globalAccountApi: AccountApi = {
   create: api.createAccount, update: api.updateAccount, remove: api.deleteAccount,
-  refreshOne: api.refreshOne, refreshAll: api.refreshAll, oauthStart: api.oauthStart, oauthComplete: api.oauthComplete, oauthReauth: api.oauthReauth,
+  refreshOne: api.refreshOne, refreshAll: api.refreshAll, oauthStart: api.oauthStart, oauthComplete: api.oauthComplete,
+  oauthReauthStart: api.oauthReauthStart, oauthReauth: api.oauthReauth,
 };
 
 export const personalAccountApi: AccountApi = {
   create: api.createMyAccount, update: api.updateMyAccount, remove: api.deleteMyAccount,
-  refreshOne: api.refreshMyOne, refreshAll: api.refreshMyAll, oauthStart: api.myOauthStart, oauthComplete: api.myOauthComplete, oauthReauth: api.myOauthReauth,
+  refreshOne: api.refreshMyOne, refreshAll: api.refreshMyAll, oauthStart: api.myOauthStart, oauthComplete: api.myOauthComplete,
+  oauthReauthStart: api.myOauthReauthStart, oauthReauth: api.myOauthReauth,
 };
 
 export type Scope = 'global' | 'personal';
@@ -522,19 +525,32 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const isGlobal = scope === 'global';
-  const [reauthState, setReauthState] = useState<string | null>(null);
-  const [reauthUrl, setReauthUrl] = useState<string | null>(null);
+  const [reauth, setReauth] = useState<{ state: string; authorizeUrl: string } | null>(null);
   const [reauthCode, setReauthCode] = useState('');
 
   async function startReauth() {
-    if (!accountApi) return; setErr(null);
-    try { const r = await accountApi.oauthStart(); setReauthState(r.state); setReauthUrl(r.authorizeUrl); window.open(r.authorizeUrl, '_blank'); }
-    catch (e: any) { setErr(e.message); }
+    if (!accountApi) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const session = await accountApi.oauthReauthStart(a.id);
+      setReauth(session);
+      window.open(session.authorizeUrl, '_blank', 'noopener,noreferrer');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setBusy(false); }
   }
   async function completeReauth() {
-    if (!accountApi || !reauthState) return; setBusy(true); setErr(null);
-    try { onSaved(await accountApi.oauthReauth(a.id, { state: reauthState, code: reauthCode })); }
-    catch (e: any) { setErr(e.message); setBusy(false); }
+    if (!accountApi || !reauth) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await accountApi.oauthReauth(a.id, { state: reauth.state, code: reauthCode }));
+    } catch (e: any) {
+      setReauth(null);
+      setReauthCode('');
+      setErr(e.message);
+    } finally { setBusy(false); }
   }
 
   async function save() {
@@ -595,11 +611,11 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
         )}
       </details>
       {!isApi && accountApi && (
-        <div className="field"><span>Login<br /><small className="hint">Redo <b>Login with Claude</b> for this account. Replaces its credentials and keeps its settings and usage history{a.health !== 'OK' ? ' — use this to recover a failed login' : ''}.</small></span>
-          {!reauthState
-            ? <div className="row"><button className="ghost sm" type="button" onClick={startReauth}>Re-authorize</button></div>
+        <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
+          {!reauth
+            ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
             : <>
-                <p className="hint">If the tab didn't open: <a href={reauthUrl!} target="_blank" rel="noreferrer">open authorize URL</a>. After approving, paste the returned code.</p>
+                <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
                 <div className="row">
                   <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
                   <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
