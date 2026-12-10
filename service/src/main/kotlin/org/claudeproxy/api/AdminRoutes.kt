@@ -1,6 +1,7 @@
 package org.claudeproxy.api
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -8,15 +9,20 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CancellationException
 import org.claudeproxy.accounts.AccountPool
 import org.claudeproxy.accounts.AccountRepo
+import org.claudeproxy.accounts.AccountRuntime
 import org.claudeproxy.accounts.AccountSecret
+import org.claudeproxy.accounts.AccountWriteResult
 import org.claudeproxy.accounts.LimitProbe
 import org.claudeproxy.repo.Totals
 import org.claudeproxy.auth.clearUserSession
 import org.claudeproxy.auth.currentUser
 import org.claudeproxy.auth.requirePermission
+import org.claudeproxy.auth.requireSameOriginWrite
 import org.claudeproxy.auth.requireUser
 import org.claudeproxy.auth.setUserSession
 import org.claudeproxy.model.AccountType
@@ -80,12 +86,15 @@ fun Route.adminRoutes(
         installRoutes(publicBaseUrl)
         authRoutes(passwordLogin = oidc?.disablePasswordLogin != true, blockLinked = blockPasswordForLinked)
         oidcRoutes(oidc)
-        userLifecycleRoutes(setOfNotNull(publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host }.getOrNull() }))
+        userLifecycleRoutes(
+            setOfNotNull(publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host }.getOrNull() }),
+            onOffboard = pool::reload,
+        )
         profileRoutes()
         accountRoutes(pool, probe)
         myAccountRoutes(pool, probe)
         groupRoutes(pool)
-        userRoutes()
+        userRoutes(pool)
         userAccountRoutes(pool, probe)
         roleRoutes()
         proxyTokenRoutes()
@@ -97,6 +106,34 @@ fun Route.adminRoutes(
 }
 
 // ---- helpers ----
+
+private val MAX_SHARE = java.time.Duration.ofDays(14)
+private val SHARE_CLOCK_SLACK = java.time.Duration.ofMinutes(5)
+
+/** `until` null stops sharing; otherwise it must lie in the future and within [MAX_SHARE]. */
+internal fun ShareAccountRequest.sharedUntil(now: java.time.Instant = java.time.Instant.now()): java.time.Instant? {
+    val at = until?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() ?: throw InputError("until must be an ISO instant") } ?: return null
+    if (!at.isAfter(now)) throw InputError("until must be in the future")
+    val cap = now.plus(MAX_SHARE)
+    // a client clock a little ahead must not turn the "14 days" preset into a 400
+    if (at.isAfter(cap.plus(SHARE_CLOCK_SLACK))) throw InputError("an account can be shared for 14 days at most")
+    return minOf(at, cap)
+}
+
+private suspend fun ApplicationCall.accountWriteSucceeded(result: AccountWriteResult, sharing: Boolean = false): Boolean {
+    val (status, message) = when (result) {
+        AccountWriteResult.UPDATED -> return true
+        AccountWriteResult.NOT_FOUND -> HttpStatusCode.NotFound to "not found"
+        AccountWriteResult.OWNER_DISABLED -> HttpStatusCode.BadRequest to "the account owner is disabled"
+        AccountWriteResult.SHARING_CONFLICT -> if (sharing) {
+            HttpStatusCode.BadRequest to "an account with a custom upstream or outbound proxy cannot be shared"
+        } else {
+            HttpStatusCode.Conflict to "stop sharing the account before configuring a custom upstream or outbound proxy"
+        }
+    }
+    respond(status, MessageResponse(message))
+    return false
+}
 
 private fun userToDto(user: org.claudeproxy.repo.UserAuth): UserDto = UserRepo.get(user.id)!!
 
@@ -135,7 +172,7 @@ private suspend fun buildOwnedStats(pool: AccountPool, userId: Int): PoolStatsDt
 }
 
 private fun assembleStats(
-    runtimes: List<org.claudeproxy.accounts.AccountRuntime>,
+    runtimes: List<AccountRuntime>,
     perAcc: Map<Int, Totals>,
     poolWide: Totals,
     activeAccountId: Int?,
@@ -260,9 +297,8 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
         }
         val id = AccountRepo.create(
             req.name, v.type, req.groupId, req.priority, req.threshold, v.kind, v.secret, user.id,
-            apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle,
+            apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, proxy = req.proxy?.toUpdate(),
         )
-        applyProxy(id, req.proxy)
         pool.reload()
         runCatching { probe.probe(id) } // scrape limits on add (best effort)
         call.respond(buildPoolStats(pool))
@@ -277,9 +313,9 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
             return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message ?: "invalid"))
         }
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
-        AccountRepo.updateConfig(id, req.name, req.groupId, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, req.clearGroup, req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle)
-        applyProxy(id, req.proxy)
+        val updated = AccountRepo.updateConfig(id, req.name, req.groupId, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, req.clearGroup, req.overThreshold,
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, proxy = req.proxy?.toUpdate())
+        if (!call.accountWriteSucceeded(updated)) return@patch
         pool.reload()
         call.respond(buildPoolStats(pool))
     }
@@ -321,7 +357,7 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
     post("/accounts/oauth/complete") {
         val user = call.requirePermission(Permission.ACCOUNTS_MANAGE)
         val req = call.receive<OAuthCompleteRequest>()
-        val verifier = OAuthAddRepo.consume(req.state)
+        val verifier = OAuthAddRepo.consume(req.state, user.id)
             ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
         val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
         try {
@@ -336,8 +372,8 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
             val id = AccountRepo.create(
                 req.name, type, req.groupId, req.priority, req.threshold, kind, secret, user.id,
                 accountUuid = accountUuidAtLogin(result, proxyFromInput(req.proxy, personal = false)),
+                proxy = req.proxy?.toUpdate(),
             )
-            applyProxy(id, req.proxy)
             pool.reload()
             runCatching { probe.probe(id) }
             call.respond(buildPoolStats(pool))
@@ -345,6 +381,7 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
             call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed: ${e.message}"))
         }
     }
+    accountReauthRoutes("/accounts/{id}/oauth", personal = false, pool, probe)
 }
 
 // ---- personal accounts (per-user, requires accounts.own.manage) ----
@@ -368,27 +405,36 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
         }
         val id = AccountRepo.create(
             req.name, v.type, null, req.priority, req.threshold, v.kind, v.secret, createdBy = user.id, ownerId = user.id,
-            apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle,
+            apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, proxy = req.proxy?.toUpdate(),
         )
-        applyProxy(id, req.proxy)
         pool.reload()
         runCatching { probe.probe(id) }
+        call.respond(buildOwnedStats(pool, user.id))
+    }
+    put("/my/accounts/{id}/share") {
+        val user = call.requirePermission(Permission.ACCOUNTS_OWN_MANAGE)
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@put call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val until = try { call.receive<ShareAccountRequest>().sharedUntil() } catch (e: InputError) {
+            return@put call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message ?: "invalid"))
+        }
+        if (!call.accountWriteSucceeded(AccountRepo.setSharedUntil(id, user.id, until), sharing = true)) return@put
+        pool.reload()
         call.respond(buildOwnedStats(pool, user.id))
     }
     patch("/my/accounts/{id}") {
         val user = call.requirePermission(Permission.ACCOUNTS_OWN_MANAGE)
         val id = call.parameters["id"]?.toIntOrNull()
             ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        if (!AccountRepo.isOwnedBy(id, user.id)) return@patch call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
         val req = call.receive<UpdateAccountRequest>()
         val v = try { req.validated(personal = true) } catch (e: InputError) {
             return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message ?: "invalid"))
         }
         // personal accounts are never grouped
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
-        AccountRepo.updateConfig(id, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle)
-        applyProxy(id, req.proxy)
+        val updated = AccountRepo.updateConfig(id, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = user.id, proxy = req.proxy?.toUpdate())
+        if (!call.accountWriteSucceeded(updated)) return@patch
         pool.reload()
         call.respond(buildOwnedStats(pool, user.id))
     }
@@ -424,7 +470,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
     post("/my/accounts/oauth/complete") {
         val user = call.requirePermission(Permission.ACCOUNTS_OWN_MANAGE)
         val req = call.receive<OAuthCompleteRequest>()
-        val verifier = OAuthAddRepo.consume(req.state)
+        val verifier = OAuthAddRepo.consume(req.state, user.id)
             ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
         val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
         try {
@@ -435,8 +481,8 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
             val id = AccountRepo.create(
                 req.name, type, null, req.priority, req.threshold, kind, secret, createdBy = user.id, ownerId = user.id,
                 accountUuid = accountUuidAtLogin(result, proxyFromInput(req.proxy, personal = true)),
+                proxy = req.proxy?.toUpdate(),
             )
-            applyProxy(id, req.proxy)
             pool.reload()
             runCatching { probe.probe(id) }
             call.respond(buildOwnedStats(pool, user.id))
@@ -444,6 +490,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
             call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed: ${e.message}"))
         }
     }
+    accountReauthRoutes("/my/accounts/{id}/oauth", personal = true, pool, probe)
     // Switch whether the global pool or personal accounts are tried first for this user's requests.
     patch("/my/account-order") {
         val user = call.requirePermission(Permission.ACCOUNTS_ORDER_TOGGLE)
@@ -467,15 +514,26 @@ private fun Route.userAccountRoutes(pool: AccountPool, probe: LimitProbe) {
         val uid = call.parameters["id"]?.toIntOrNull()
         val aid = call.parameters["aid"]?.toIntOrNull()
         if (uid == null || aid == null) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        if (!AccountRepo.isOwnedBy(aid, uid)) return@patch call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
         val req = call.receive<UpdateAccountRequest>()
         val v = try { req.validated(personal = true) } catch (e: InputError) {
             return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message ?: "invalid"))
         }
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
-        AccountRepo.updateConfig(aid, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle)
-        applyProxy(aid, req.proxy)
+        val updated = AccountRepo.updateConfig(aid, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = uid, proxy = req.proxy?.toUpdate())
+        if (!call.accountWriteSucceeded(updated)) return@patch
+        pool.reload()
+        call.respond(buildOwnedStats(pool, uid))
+    }
+    put("/users/{id}/accounts/{aid}/share") {
+        call.requirePermission(Permission.USERS_MANAGE)
+        val uid = call.parameters["id"]?.toIntOrNull()
+        val aid = call.parameters["aid"]?.toIntOrNull()
+        if (uid == null || aid == null) return@put call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val until = try { call.receive<ShareAccountRequest>().sharedUntil() } catch (e: InputError) {
+            return@put call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message ?: "invalid"))
+        }
+        if (!call.accountWriteSucceeded(AccountRepo.setSharedUntil(aid, uid, until), sharing = true)) return@put
         pool.reload()
         call.respond(buildOwnedStats(pool, uid))
     }
@@ -524,7 +582,7 @@ private fun Route.groupRoutes(pool: AccountPool) {
 
 // ---- users ----
 
-private fun Route.userRoutes() {
+private fun Route.userRoutes(pool: AccountPool) {
     get("/users") {
         call.requirePermission(Permission.USERS_MANAGE)
         call.respond(UserRepo.list())
@@ -555,6 +613,7 @@ private fun Route.userRoutes() {
         } catch (e: org.claudeproxy.repo.EmailTakenException) {
             return@patch call.respond(HttpStatusCode.Conflict, MessageResponse(e.message!!))
         }
+        if (req.enabled == false) pool.reload()
         call.respond(UserRepo.get(id) ?: MessageResponse("updated"))
     }
     delete("/users/{id}") {
@@ -563,6 +622,7 @@ private fun Route.userRoutes() {
             ?: return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         if (id == me.id) return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("cannot delete yourself"))
         UserRepo.delete(id)
+        pool.reload()
         call.respond(OkResponse())
     }
 }
@@ -1354,6 +1414,85 @@ private fun io.ktor.server.application.ApplicationCall.rangeParams(): Triple<Int
  */
 private fun io.ktor.server.application.ApplicationCall.zoneParam(): java.time.ZoneId =
     parameters["tz"]?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+
+private fun Route.accountReauthRoutes(path: String, personal: Boolean, pool: AccountPool, probe: LimitProbe) = route(path) {
+    suspend fun ApplicationCall.target(ownerId: Int?): AccountRuntime? {
+        val id = parameters["id"]?.toIntOrNull()
+        if (id == null) {
+            respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+            return null
+        }
+        val account = pool.get(id)?.takeIf { it.ownerId == ownerId }
+        if (account == null) {
+            respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+            return null
+        }
+        if (account.isApiKey) {
+            respond(HttpStatusCode.BadRequest, MessageResponse("API key accounts have no OAuth login"))
+            return null
+        }
+        return account
+    }
+
+    val permission = if (personal) Permission.ACCOUNTS_OWN_MANAGE else Permission.ACCOUNTS_MANAGE
+    post("/start") {
+        val user = call.requirePermission(permission)
+        call.requireSameOriginWrite()
+        val account = call.target(user.id.takeIf { personal }) ?: return@post
+        val pkce = ClaudeOAuth.newPkce()
+        val state = ClaudeOAuth.randomState()
+        OAuthAddRepo.create(state, pkce.verifier, user.id, account.id)
+        call.respond(OAuthStartResponse(ClaudeOAuth.buildAuthorizeUrl(pkce.challenge, state), state))
+    }
+
+    post("/complete") {
+        val user = call.requirePermission(permission)
+        val account = call.target(user.id.takeIf { personal }) ?: return@post
+        val req = call.receive<OAuthReauthRequest>()
+        val verifier = OAuthAddRepo.consume(req.state, user.id, account.id)
+            ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
+        val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
+        if (code.isBlank() || (stateFromCode != null && stateFromCode != req.state)) {
+            return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("The code does not match this authorization"))
+        }
+
+        val client = Http.clientFor(account)
+        val expectedUuid = account.accountUuid ?: account.secret.accessToken?.let { token ->
+            profileAccountUuid(client, token)
+        }
+        if (expectedUuid == null) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse(
+                "Could not verify the existing Anthropic account. Set its verified Account UUID in Identity settings before retrying."
+            ))
+        }
+        val result = try {
+            ClaudeOAuth.exchangeCode(client, code, verifier, req.state)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@post call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed"))
+        }
+        val newUuid = (result.accountUuid ?: profileAccountUuid(client, result.accessToken))
+            ?.takeIf { UUID_RE.matches(it) }
+        if (newUuid == null || !expectedUuid.equals(newUuid, ignoreCase = true)) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse("Sign in to the same Anthropic account to re-authorize"))
+        }
+        val secret = AccountSecret(accessToken = result.accessToken, refreshToken = result.refreshToken, expiresAt = result.expiresAtMillis)
+        if (!pool.reauthorize(account, newUuid, secret)) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse("The account changed during authorization. Start again."))
+        }
+        probe.probe(account.id)
+        call.respond(if (personal) buildOwnedStats(pool, user.id) else buildPoolStats(pool))
+    }
+}
+
+private suspend fun profileAccountUuid(client: io.ktor.client.HttpClient, token: String): String? = try {
+    ClaudeOAuth.fetchAccountUuid(client, token)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 /** The token response usually names the account; the profile is the fallback when it doesn't. */
 private suspend fun accountUuidAtLogin(result: ClaudeOAuth.TokenResult, proxy: org.claudeproxy.accounts.AccountProxy?): String? =

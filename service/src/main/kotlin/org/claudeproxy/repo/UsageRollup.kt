@@ -40,28 +40,32 @@ internal class UsageSums {
 }
 
 /**
- * Keeps [UsageHourly] up to date from [UsageEvents]. Each pass rebuilds the hours from a little before
- * its watermark up to the last closed hour, in one transaction per day of events, then moves the
- * watermark. Changes to existing events invalidate the watermark and derived rows in the same
- * database transaction, including changes by older code. [UsageRepo] adds the events past the
- * watermark and reads directly from events while the rollup rebuilds.
+ * Keeps [UsageHourly] up to date from [UsageEvents]. Each pass summarizes closed hours from the
+ * watermark in one transaction per day of events, then advances the watermark. Writes that can
+ * change covered events invalidate the watermark and derived rows in the same transaction,
+ * including writes by older code. [UsageRepo] adds events past the watermark and reads raw events
+ * during a rebuild.
  */
 object UsageRollup {
     private val log = LoggerFactory.getLogger("UsageRollup")
-    /** Hours re-read behind the watermark on every pass: an event stamped just before an hour closed can commit after the pass that closed it. */
-    private val OVERLAP: Duration = Duration.ofHours(2)
+    /** Keep recently closed hours raw so ordinary commits near the hour boundary avoid a rebuild. */
+    private val FINALIZATION_DELAY: Duration = Duration.ofHours(2)
     /** One transaction per day while catching up, so a first pass over a long history holds neither a long transaction nor that history in memory. */
     private val CHUNK: Duration = Duration.ofDays(1)
+    private val ZONE_TRANSITION_MARGIN: Duration = Duration.ofDays(1)
     private val INTERVAL: Duration = Duration.ofMinutes(5)
 
     /** The first hour the rollup does not cover, or null until a pass establishes coverage. */
     fun through(): Instant? = UsageRollupState.through()
 
     /** The watermark, rollup and raw tail must be read from the same snapshot. */
-    internal fun <T> read(block: Transaction.() -> T): T {
+    internal fun <T> read(block: Transaction.() -> T): T =
+        transactionWithIsolation(Connection.TRANSACTION_REPEATABLE_READ, block)
+
+    private fun <T> transactionWithIsolation(isolation: Int, block: Transaction.() -> T): T {
         val db = TransactionManager.currentOrNull()?.db ?: TransactionManager.defaultDatabase
         return if (db?.dialect is PostgreSQLDialect) {
-            transaction(transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ, db = db, statement = block)
+            transaction(transactionIsolation = isolation, db = db, statement = block)
         } else {
             transaction(db = db, statement = block)
         }
@@ -81,10 +85,11 @@ object UsageRollup {
         }
     }
 
-    /** Brings the rollup up to the last hour closed before [now]. */
+    /** Brings the rollup up to the latest hour past the finalization delay. */
     fun rollUp(now: Instant = Instant.now()) {
-        val target = now.truncatedTo(ChronoUnit.HOURS)
-        while (transaction {
+        val target = now.truncatedTo(ChronoUnit.HOURS).minus(FINALIZATION_DELAY)
+        // PostgreSQL takes a fresh snapshot after waiting for any append to commit.
+        while (transactionWithIsolation(Connection.TRANSACTION_READ_COMMITTED) {
             UsageRollupState.lock(this)
             pass(target)
         }) Unit
@@ -93,10 +98,18 @@ object UsageRollup {
     /** One chunk. True while there is more to catch up. */
     private fun pass(target: Instant): Boolean {
         val through = through()
+        val rules = ZoneId.systemDefault().rules
+        val first = if (through == null || !rules.isFixedOffset) firstEventHour() else null
+        // The database stores local timestamps. A clock change can reorder or duplicate hour
+        // boundaries, so allow a day around the endpoints for ambiguous local timestamp decoding.
+        val transition = first?.let { rules.nextTransition(it.minus(ZONE_TRANSITION_MARGIN)) }
+        if (transition != null && transition.instant < target.plus(ZONE_TRANSITION_MARGIN)) {
+            if (through != null) UsageRollupState.invalidate()
+            return false
+        }
         if (through != null && through >= target) return false
-        val start = through ?: firstEventHour() ?: run { UsageRollupState.advance(target); return false }
-        val from = if (through == null) start else through.minus(OVERLAP)
-        val to = minOf(start.plus(CHUNK), target)
+        val from = through ?: first ?: run { UsageRollupState.advance(target); return false }
+        val to = minOf(from.plus(CHUNK), target)
         UsageHourly.deleteWhere { (UsageHourly.hour greaterEq from) and (UsageHourly.hour less to) }
         val groups = HashMap<List<Any?>, UsageSums>()
         UsageEvents.select(

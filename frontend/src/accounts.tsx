@@ -14,19 +14,42 @@ export interface AccountApi {
   refreshAll: () => Promise<PoolStats>;
   oauthStart: () => Promise<{ authorizeUrl: string; state: string }>;
   oauthComplete: (b: unknown) => Promise<PoolStats>;
+  oauthReauthStart: (id: number) => Promise<{ authorizeUrl: string; state: string }>;
+  oauthReauth: (id: number, b: unknown) => Promise<PoolStats>;
 }
 
 export const globalAccountApi: AccountApi = {
   create: api.createAccount, update: api.updateAccount, remove: api.deleteAccount,
   refreshOne: api.refreshOne, refreshAll: api.refreshAll, oauthStart: api.oauthStart, oauthComplete: api.oauthComplete,
+  oauthReauthStart: api.oauthReauthStart, oauthReauth: api.oauthReauth,
 };
 
 export const personalAccountApi: AccountApi = {
   create: api.createMyAccount, update: api.updateMyAccount, remove: api.deleteMyAccount,
   refreshOne: api.refreshMyOne, refreshAll: api.refreshMyAll, oauthStart: api.myOauthStart, oauthComplete: api.myOauthComplete,
+  oauthReauthStart: api.myOauthReauthStart, oauthReauth: api.myOauthReauth,
 };
 
 export type Scope = 'global' | 'personal';
+
+const SHARE_HOURS = [{ h: 4, label: '4 h' }, { h: 24, label: '24 h' }, { h: 168, label: '7 days' }, { h: 336, label: '14 days' }];
+
+/** Lend a personal account to the shared pool for a while, or take it back. */
+export function ShareControl({ a, onShare }: { a: AccountDto; onShare: (until: string | null) => void }) {
+  const [hours, setHours] = useState(4);
+  const until = a.sharedUntil && new Date(a.sharedUntil) > new Date() ? new Date(a.sharedUntil) : null;
+  if (until) {
+    return <button className="sm ghost" title={`Shared with the pool until ${until.toLocaleString()}`} onClick={() => onShare(null)}>Stop sharing</button>;
+  }
+  return (
+    <>
+      <select value={hours} onChange={(e) => setHours(+e.target.value)} title="How long to share this account with the pool">
+        {SHARE_HOURS.map((o) => <option key={o.h} value={o.h}>{o.label}</option>)}
+      </select>
+      <button className="sm ghost" onClick={() => onShare(new Date(Date.now() + hours * 3600_000).toISOString())}>Share</button>
+    </>
+  );
+}
 
 /* ---------------------------------------------------------------- cells */
 
@@ -251,7 +274,7 @@ function TokenTooltip({ h }: { h: HoverState }) {
   );
 }
 
-export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onToggle, onDelete, onRefreshOne }: {
+export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onToggle, onDelete, onRefreshOne, onShare }: {
   stats: PoolStats;
   groups: GroupDto[];
   showGroup: boolean;
@@ -260,6 +283,7 @@ export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onT
   onToggle: (a: AccountDto, v: boolean) => void;
   onDelete: (a: AccountDto) => void;
   onRefreshOne: (a: AccountDto) => void;
+  onShare?: (a: AccountDto, until: string | null) => void;
 }) {
   const groupName = (id: number | null) => groups.find((g) => g.id === id)?.name;
   const [hover, setHover] = useState<HoverState | null>(null);
@@ -306,12 +330,14 @@ export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onT
               <td>
                 <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
                   {healthBadge(a)}{creditsBadge(a)}{graceBadge(a)}
+                  {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title="Lent to the shared pool">shared until {new Date(a.sharedUntil).toLocaleString()}</span>}
                 </div>
               </td>
               {canManage && (
                 <td>
                   <div className="row" style={{ alignItems: 'center' }}>
                     <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} />
+                    {onShare && <ShareControl a={a} onShare={(u) => onShare(a, u)} />}
                     <button className="sm ghost" onClick={() => onEdit(a)}>Edit</button>
                     <button className="sm ghost" onClick={() => onRefreshOne(a)} title="Refresh limits">↻</button>
                     <button className="sm danger" onClick={() => onDelete(a)}>Delete</button>
@@ -501,8 +527,8 @@ function ProxyFields({ v, stored, onChange }: { v: ProxyState; stored?: AccountP
 
 /* ---------------------------------------------------------------- edit modal */
 
-export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }: {
-  a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update'];
+export function AccountEditModal({ a, groups, scope, update, accountApi, onClose, onSaved }: {
+  a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update']; accountApi?: AccountApi;
   onClose: () => void; onSaved: (s: PoolStats) => void;
 }) {
   const [name, setName] = useState(a.name);
@@ -521,6 +547,33 @@ export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const isGlobal = scope === 'global';
+  const [reauth, setReauth] = useState<{ state: string; authorizeUrl: string } | null>(null);
+  const [reauthCode, setReauthCode] = useState('');
+
+  async function startReauth() {
+    if (!accountApi) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const session = await accountApi.oauthReauthStart(a.id);
+      setReauth(session);
+      window.open(session.authorizeUrl, '_blank', 'noopener,noreferrer');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
+  async function completeReauth() {
+    if (!accountApi || !reauth) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await accountApi.oauthReauth(a.id, { state: reauth.state, code: reauthCode }));
+    } catch (e: any) {
+      setReauth(null);
+      setReauthCode('');
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
 
   async function save() {
     setBusy(true); setErr(null);
@@ -579,6 +632,19 @@ export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }:
           </label>
         )}
       </details>
+      {!isApi && accountApi && (
+        <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
+          {!reauth
+            ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
+            : <>
+                <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
+                <div className="row">
+                  <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
+                  <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
+                </div>
+              </>}
+        </div>
+      )}
       <p className="hint">Type <b>{a.type === 'API_KEY' ? 'API key' : a.type.toLowerCase()}</b> · created {new Date(a.createdAt).toLocaleString()}</p>
       {err && <div className="err">{err}</div>}
     </Modal>

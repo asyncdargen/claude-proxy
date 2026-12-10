@@ -135,25 +135,22 @@ fun Route.tokenUsageRoutes(pool: AccountPool, datapath: DatapathService) {
         val exhausted = cap != null && spent >= cap
         val groups = if (Permission.ADMIN in user.permissions) null else UserRepo.allowedGroupsOf(user.id)
         val allowGlobal = Permission.ADMIN in user.permissions || Permission.POOL_GLOBAL_USE in user.permissions
-        val eligible = if (exhausted) pool.selectionOrderOwned(user.id, now)
-            else pool.selectionOrder(user.id, groups, !UserRepo.preferGlobalPoolOf(user.id), allowGlobal, now)
+        val (scope, eligible) = pool.quotaSnapshot(
+            user.id, groups, !UserRepo.preferGlobalPoolOf(user.id), allowGlobal, exhausted, now,
+        )
         val availableIds = eligible.map { it.id }.toSet()
-        // Include exhausted/unhealthy accounts for visibility, but never other users' personal
-        // accounts or groups. No account IDs, names, email, device IDs or credentials are emitted.
-        val scoped = pool.snapshot().filter {
-            it.enabled && if (it.ownerId != null) it.ownerId == user.id
-            else allowGlobal && (groups == null || it.groupId == null || it.groupId in groups)
-        }.sortedWith(compareBy({ if (it.id == eligible.firstOrNull()?.id) 0 else 1 }, { it.priority }, { it.id }))
+        val scoped = scope.sortedWith(compareBy({ if (it.id == eligible.firstOrNull()?.id) 0 else 1 }, { it.priority }, { it.id }))
         // Opt-in detail for clients that draw per-account rows: account names and who spent the
         // current windows. Usernames are shown to every token holder of the same account scope.
         val detail = call.request.queryParameters["attribution"]?.takeIf { it == "summary" || it == "full" }
         val attributed = if (detail == null) emptyMap() else TokenAttributionCache.get()?.accounts.orEmpty().associateBy { it.accountId }
         val accounts = scoped.map { a -> TokenAccountLimits(
-            scope = if (a.ownerId == null) "shared" else "personal", available = a.id in availableIds,
+            scope = if (a.ownerId == user.id) "personal" else "shared", available = a.id in availableIds,
             rate_limits = TokenRateLimits(tokenUsageWindow(a.limit.window(WindowKind.FIVE_HOUR), now),
                 tokenUsageWindow(a.limit.window(WindowKind.WEEKLY), now)),
-            name = if (detail == null) null else a.name,
-            attribution = attributed[a.id]?.let { found ->
+            name = a.name.takeIf { detail != null && (a.ownerId == null || a.ownerId == user.id) },
+            // Borrowers see quotas and availability. Private names and attribution stay scoped.
+            attribution = attributed[a.id]?.takeIf { a.ownerId == null }?.let { found ->
                 TokenAttribution(
                     tokenAttributionWindow(found.windows.firstOrNull { it.kind == "5h" }, user.id, detail == "full"),
                     tokenAttributionWindow(found.windows.firstOrNull { it.kind == "7d" }, user.id, detail == "full"))

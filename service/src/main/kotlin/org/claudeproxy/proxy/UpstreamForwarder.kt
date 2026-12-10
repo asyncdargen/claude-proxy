@@ -83,6 +83,7 @@ class UpstreamForwarder(
         tokenId: Int? = null,
         canRetry: Boolean = false,
         allowedGroups: Set<Int>? = null,
+        allowGlobal: Boolean = true,
     ): ForwardResult {
         val method = call.request.httpMethod
         val url = "${account.upstreamBaseUrl ?: upstreamBaseUrl}$pathAndQuery"
@@ -245,7 +246,7 @@ class UpstreamForwarder(
                                             // re-sends the whole request (which then picks a different
                                             // account). If the inject fails, we break out and let the
                                             // truncated stream force the retry instead.
-                                            streamErrorStatus = injectStreamError(this, errType, account, userId, allowedGroups)
+                                            streamErrorStatus = injectStreamError(this, errType, account, userId, allowedGroups, allowGlobal)
                                             break
                                         }
                                         val out = framer.feed(buf, 0, n)
@@ -293,6 +294,7 @@ class UpstreamForwarder(
         account: AccountRuntime,
         userId: Int?,
         allowedGroups: Set<Int>?,
+        allowGlobal: Boolean,
     ): Int {
         // A genuine rate-limit means this account should be skipped on the retry; park it.
         if (errType == "rate_limit_error") {
@@ -300,7 +302,8 @@ class UpstreamForwarder(
             val until = cur.windows.values.mapNotNull { it.resetAt }.minOrNull() ?: Instant.now().plusSeconds(60)
             pool.markRateLimited(account.id, until)
         }
-        val hasAlt = pool.availability(userId, allowedGroups).healthy > 0
+        val availability = pool.availability(userId, allowedGroups, allowGlobal)
+        val hasAlt = availability.healthy > 0
         val type: String
         val message: String
         val status: Int
@@ -309,7 +312,7 @@ class UpstreamForwarder(
             message = "claude-proxy: account limit hit mid-stream, switching account — retry"
             status = 529
         } else {
-            val secs = pool.earliestReset()?.let {
+            val secs = availability.earliestReset?.let {
                 maxOf(1L, java.time.Duration.between(Instant.now(), it).seconds)
             }
             type = "rate_limit_error"

@@ -1,7 +1,7 @@
 package org.claudeproxy.api
 
 import org.claudeproxy.accounts.AccountProxy
-import org.claudeproxy.accounts.AccountRepo
+import org.claudeproxy.accounts.AccountProxyUpdate
 import org.claudeproxy.accounts.AccountSecret
 import org.claudeproxy.model.AccountKind
 import org.claudeproxy.model.AccountType
@@ -66,12 +66,9 @@ internal fun UpdateAccountRequest.validated(personal: Boolean): AccountUpdate {
     return AccountUpdate(mode, kind, base, style)
 }
 
-/** Persist [input] for account [id]; null leaves the proxy untouched. */
-internal fun applyProxy(id: Int, input: ProxyInput?) {
-    input ?: return
-    val type = ProxyType.fromString(input.type) ?: ProxyType.NONE
-    AccountRepo.setProxy(id, type, input.host, input.port, input.username, input.password)
-}
+/** The persistence form of an already validated proxy input. */
+internal fun ProxyInput.toUpdate(): AccountProxyUpdate =
+    AccountProxyUpdate(requireNotNull(ProxyType.fromString(type)), host, port, username, password)
 
 /** The proxy described by [p], validated — for calls made before the account row exists (OAuth login). */
 internal fun proxyFromInput(p: ProxyInput?, personal: Boolean): AccountProxy? {

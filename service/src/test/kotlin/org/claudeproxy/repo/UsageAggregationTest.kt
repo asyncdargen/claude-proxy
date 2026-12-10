@@ -13,14 +13,17 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.random.Random
 import kotlin.test.*
 
 /**
  * Usage reads are answered by the database, from the hourly rollup for the hours it holds and from
  * the events for the rest. Every read is checked here against the row-by-row semantics it replaced,
- * over the same random events, with no rollup, a rollup a day behind and a current one, so neither
- * the move to SQL nor the rollup changed a figure.
+ * including the distinction between lent and owner usage, with no rollup, a rollup a day behind,
+ * and a current rollup.
  */
 class UsageAggregationTest {
     private class Event(
@@ -100,7 +103,7 @@ class UsageAggregationTest {
             for (source in listOf(null, "proxy", "routing", "chat")) {
                 val expected = events.filter {
                     it.user == user && (since == null || it.ts >= since) &&
-                        (!globalOnly || owner[it.account] == null) && (source == null || it.source == source)
+                        (!globalOnly || owner[it.account] != user) && (source == null || it.source == source)
                 }
                 assertSame(totalsOf(expected), UsageRepo.userTotals(user, since, globalOnly, source), "$user $since $globalOnly $source")
             }
@@ -162,7 +165,7 @@ class UsageAggregationTest {
             val routing = mine.filter { it.source == "routing" }
             val other = mine.filter { it.source != "routing" }
             val todays = mine.filter { it.ts >= today }
-            val limits = mine.filter { it.ts >= limitDay }
+            val limits = mine.filter { it.ts >= limitDay && (user == null || owner[it.account] != user) }
             assertEquals(mine.size.toLong(), r.totalRequests)
             assertEquals(totalsOf(mine).clean, r.totalTokens)
             assertEquals(routing.sumOf { it.cost }, r.totalRoutingCost, 1e-6)
@@ -171,7 +174,7 @@ class UsageAggregationTest {
             assertEquals(totalsOf(todays).clean, r.todayTokens)
             assertEquals(todays.sumOf { it.cost }, r.todayCost, 1e-6)
             assertEquals(limits.filter { it.source == "routing" }.sumOf { it.cost }, r.todayRoutingCost, 1e-6)
-            assertEquals(limits.filter { it.source != "routing" }.sumOf { it.cost }, r.todayProxyCost, 1e-6)
+            assertEquals(limits.filter { it.source == "proxy" }.sumOf { it.cost }, r.todayProxyCost, 1e-6)
             assertEquals(mine.maxOf { it.ts }, r.lastActivity)
         }
     }
@@ -234,7 +237,7 @@ class UsageAggregationTest {
 
     @Test fun `the events alone answer every read`() = checkAll()
 
-    @Test fun `a rollup through the last closed hour answers the same`() {
+    @Test fun `a rollup through the latest finalized hour answers the same`() {
         UsageRollup.rollUp(now)
         assertTrue(hourlyRows().isNotEmpty())
         checkAll()
@@ -252,7 +255,72 @@ class UsageAggregationTest {
         UsageRollup.rollUp(now)
         assertEquals(first, hourlyRows())
         assertEquals(through, transaction { UsageRollup.through() })
-        assertEquals(now.truncatedTo(java.time.temporal.ChronoUnit.HOURS), through)
+        assertEquals(now.minus(Duration.ofHours(2)).truncatedTo(java.time.temporal.ChronoUnit.HOURS), through)
+    }
+
+    @Test fun `a late event before the watermark is included immediately`() {
+        UsageRollup.rollUp(now)
+        val through = transaction { assertNotNull(UsageRollup.through()) }
+        val account = owner.entries.first { it.value == null }.key
+        val before = UsageRepo.poolTotals().requests
+        fun append(at: Instant) = transaction {
+            UsageEvents.insert {
+                it[accountId] = account
+                it[ts] = at
+            }
+        }
+
+        append(through)
+        assertEquals(through, transaction { UsageRollup.through() })
+        assertEquals(before + 1, UsageRepo.poolTotals().requests)
+
+        // A writer that captured its event time before the boundary can commit after the pass.
+        append(through.minusMillis(1))
+        assertEquals(before + 2, UsageRepo.poolTotals().requests)
+        UsageRollup.rollUp(now)
+        assertEquals(before + 2, UsageRepo.poolTotals().requests)
+    }
+
+    @Test fun `a default-zone fall-back keeps usage reads on raw events`() {
+        val previousZone = TimeZone.getDefault()
+        val zone = ZoneId.of("America/St_Johns")
+        TimeZone.setDefault(TimeZone.getTimeZone(zone))
+        try {
+            UsageRepo.clearAll()
+            val account = owner.entries.first { it.value == null }.key
+            val transition = zone.rules.nextTransition(Instant.parse("2026-10-31T12:00:00Z")).instant
+            fun append(at: Instant) = transaction {
+                UsageEvents.insert {
+                    it[accountId] = account
+                    it[ts] = at
+                    it[inputTokens] = 5
+                }
+            }
+
+            val early = transition.minus(Duration.ofDays(7))
+            append(early)
+            UsageRollup.rollUp(early.plus(Duration.ofHours(6)))
+            assertNotNull(transaction { UsageRollup.through() })
+            assertTrue(hourlyRows().isNotEmpty())
+
+            val before = transition.minus(Duration.ofMinutes(45))
+            val after = transition.plus(Duration.ofMinutes(15))
+            val localTime = before.atZone(zone).toLocalDateTime()
+            assertEquals(localTime, after.atZone(zone).toLocalDateTime())
+            // Exposed caches its formatter's JVM zone. Use the actual wall-clock values for both rows.
+            val stored = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).format(localTime)
+            transaction {
+                exec("INSERT INTO usage_events (account_id, ts, input_tokens) VALUES ($account, '$stored', 5), ($account, '$stored', 5)")
+            }
+            assertNotNull(transaction { UsageRollup.through() })
+            UsageRollup.rollUp(transition.plus(Duration.ofHours(6)))
+
+            assertNull(transaction { UsageRollup.through() })
+            assertTrue(hourlyRows().isEmpty())
+            assertSame(Totals(requests = 3, input = 15), UsageRepo.poolTotals(), "across fall-back")
+        } finally {
+            TimeZone.setDefault(previousZone)
+        }
     }
 
     @Test fun `clearing a user and deleting one carry over to the rollup`() {

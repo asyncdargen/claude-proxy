@@ -1,6 +1,7 @@
 package org.claudeproxy.repo
 
 import kotlinx.serialization.Serializable
+import org.claudeproxy.cache.MemoryCache
 import org.claudeproxy.db.Accounts
 import org.claudeproxy.db.UsageEvents
 import org.claudeproxy.db.UsageHourly
@@ -22,9 +23,12 @@ import org.jetbrains.exposed.sql.sum
 import org.jetbrains.exposed.sql.deleteAll
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.notExists
+import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.Instant
+import java.time.Duration
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -73,28 +77,32 @@ class Totals(
 }
 
 object UsageRepo {
+    private val log = org.slf4j.LoggerFactory.getLogger(UsageRepo::class.java)
+    private val spendLocks = Array(64) { Any() }
 
     /**
-     * Record one attempt and its USD cost. [usage] carries the full priced breakdown (per-TTL
-     * cache writes, web searches, fast mode) so the stored `cost` is the same number
-     * [ModelPriceRepo.costOf] gives the daily-limit counter — the two must never diverge.
-     *
-     * Returns that cost, so the caller meters the limit against the persisted value rather than
-     * a second, independently computed one.
+     * Record one attempt and update the daily-limit counter with its committed cost.
+     * This is the common accounting path for the gateway, Kotlin fallback, and chat.
      */
     fun record(
         accountId: Int, userId: Int?, usage: BilledUsage,
         status: Int, model: String?, source: String = "proxy", tokenId: Int? = null,
         webFetchRequests: Long = 0,
-    ): Double {
+    ) {
         val cost = ModelPriceRepo.costOf(model, usage)
-        runCatching {
+        fun persist(ts: Instant): Boolean = runCatching {
             transaction {
+                val account = Accounts.select(Accounts.ownerId).where { Accounts.id eq accountId }.firstOrNull()
+                    ?: return@transaction false
+                val ownerId = account[Accounts.ownerId]
+                // Reports for admitted loans can complete after the share has ended.
+                val lentBy = ownerId?.takeIf { userId != null && it != userId }
                 UsageEvents.insert {
+                    it[lentByUserId] = lentBy
                     it[UsageEvents.accountId] = accountId
                     it[UsageEvents.userId] = userId
                     it[UsageEvents.tokenId] = tokenId
-                    it[ts] = Instant.now()
+                    it[UsageEvents.ts] = ts
                     it[inputTokens] = usage.input
                     it[outputTokens] = usage.output
                     it[cacheReadTokens] = usage.cacheRead
@@ -108,16 +116,47 @@ object UsageRepo {
                     it[UsageEvents.model] = model
                     it[UsageEvents.sourceCol] = source
                 }
+                ownerId != userId
             }
+        }.getOrElse {
+            log.warn("Failed to record usage for account {}", accountId)
+            false
         }
-        return cost
+
+        if (userId == null || cost == 0.0) {
+            persist(Instant.now())
+            return
+        }
+        // A cache fill and a billed write share a lock: a fill sees the committed row or
+        // receives the increment, including when a request crosses midnight.
+        synchronized(spendLock(userId)) {
+            val ts = Instant.now()
+            if (persist(ts)) MemoryCache.incrExistingByFloat(spendKey(userId, source, ts), cost)
+        }
     }
+
+    fun dailyPoolSpend(userId: Int, source: String): Double = synchronized(spendLock(userId)) {
+        val now = Instant.now()
+        val day = now.atZone(ZoneOffset.UTC).toLocalDate()
+        val midnight = day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val ttl = maxOf(1L, Duration.between(now, midnight).seconds)
+        val cached = MemoryCache.getOrLoad(spendKey(userId, source, now), ttl) {
+            userTotals(userId, day.atStartOfDay(ZoneOffset.UTC).toInstant(), globalOnly = true, source = source).cost.toString()
+        }
+        cached?.toDoubleOrNull() ?: 0.0
+    }
+
+    private fun spendLock(userId: Int): Any = spendLocks[Math.floorMod(userId, spendLocks.size)]
+
+    private fun spendKey(userId: Int, source: String, ts: Instant): String =
+        "cp:spend:$source:$userId:${ts.atZone(ZoneOffset.UTC).toLocalDate()}"
 
     /** Which events a read covers. [since] is inclusive, [until] exclusive; null leaves that side open. */
     private class Scope(
         val userId: Int? = null,
         val accounts: Set<Int>? = null,
         val excludedAccounts: Set<Int> = emptySet(),
+        val excludingOwnAccount: Boolean = false,
         val source: String? = null,
         val since: Instant? = null,
         val until: Instant? = null,
@@ -136,6 +175,9 @@ object UsageRepo {
             scope.userId?.let { user eq it },
             scope.accounts?.let { account inList it },
             scope.excludedAccounts.takeIf { it.isNotEmpty() }?.let { account notInList it },
+            if (scope.excludingOwnAccount) notExists(Accounts.select(Accounts.id).where {
+                (Accounts.id eq account) and (Accounts.ownerId eq user)
+            }) else null,
             scope.source?.let { source eq it },
         )
 
@@ -256,12 +298,13 @@ object UsageRepo {
     /**
      * Totals for one user. [globalOnly] excludes usage that went through the user's own
      * personal accounts — used for the daily-limit check, which governs only shared-pool spend.
+     * Another user's personal account is reachable only while its owner shares it, so that
+     * spend is pool spend and stays in.
      * [source], when set ("proxy" | "routing"), restricts to events from that datapath — the
      * per-datapath daily limits meter their own spend independently.
      */
     fun userTotals(userId: Int, since: Instant? = null, globalOnly: Boolean = false, source: String? = null): Totals = UsageRollup.read {
-        val personal = if (globalOnly) personalAccountIds() else emptySet()
-        aggregate(Scope(userId = userId, excludedAccounts = personal, source = source, since = since))[emptyList()]?.totals ?: Totals()
+        aggregate(Scope(userId = userId, excludingOwnAccount = globalOnly, source = source, since = since))[emptyList()]?.totals ?: Totals()
     }
 
     /** Per-account totals for a specific set of accounts (used by the personal "My Accounts" view). */
@@ -391,9 +434,12 @@ object UsageRepo {
             val r = of(key)
             r.todayCost += sums.cost; r.todayRequests += sums.requests; r.todayTokens += sums.totals.clean
         }
-        aggregate(Scope(since = startOfLimitDay), Dim.USER, Dim.SOURCE).forEach { (key, sums) ->
+        aggregate(Scope(since = startOfLimitDay, excludingOwnAccount = true), Dim.USER, Dim.SOURCE).forEach { (key, sums) ->
             val r = of(key)
-            if (key[1] == "routing") r.todayRoutingCost += sums.cost else r.todayProxyCost += sums.cost
+            when (key[1]) {
+                "routing" -> r.todayRoutingCost += sums.cost
+                "proxy" -> r.todayProxyCost += sums.cost
+            }
         }
         acc.values.toList()
     }

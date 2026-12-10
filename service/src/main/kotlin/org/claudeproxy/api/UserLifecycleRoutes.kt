@@ -31,7 +31,7 @@ private val log = LoggerFactory.getLogger("UserLifecycle")
  *  - `DELETE /api/users/{id}/identities` — drop the user's SSO links (e.g. a wrong email link),
  *    so the next SSO login goes through the linking rules again.
  */
-fun Route.userLifecycleRoutes(trustedHosts: Set<String> = emptySet()) {
+fun Route.userLifecycleRoutes(trustedHosts: Set<String> = emptySet(), onOffboard: suspend () -> Unit = {}) {
     post("/users/{id}/offboard") {
         val me = call.requirePermission(Permission.USERS_MANAGE)
         call.requireSameOriginWrite(trustedHosts)
@@ -39,6 +39,7 @@ fun Route.userLifecycleRoutes(trustedHosts: Set<String> = emptySet()) {
             ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         if (id == me.id) return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("cannot offboard yourself"))
         val r = UserRepo.offboard(id) ?: return@post call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+        onOffboard()
         log.info("offboarded user={} by={} proxyTokens={} routingTokens={}", id, me.id, r.proxyTokensRevoked, r.routingTokensRevoked)
         call.respond(OffboardResponse(id, r.proxyTokensRevoked, r.routingTokensRevoked))
     }

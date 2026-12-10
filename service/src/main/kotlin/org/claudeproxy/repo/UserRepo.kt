@@ -1,5 +1,6 @@
 package org.claudeproxy.repo
 
+import org.claudeproxy.accounts.AccountRepo
 import org.claudeproxy.auth.Passwords
 import org.claudeproxy.cache.MemoryCache
 import org.claudeproxy.db.RolePermissions
@@ -266,6 +267,7 @@ object UserRepo {
                 if (clearRoutingLimit) it[Users.dailyRoutingCostLimit] = null else if (dailyRoutingCostLimit != null) it[Users.dailyRoutingCostLimit] = dailyRoutingCostLimit
                 if (clearChatLimit) it[Users.dailyChatCostLimit] = null else if (dailyChatCostLimit != null) it[Users.dailyChatCostLimit] = dailyChatCostLimit
             }
+            if (enabled == false) AccountRepo.revokeShares(userId)
             if (roleNames != null) setRoles(userId, roleNames)
             if (groupIds != null) setAllowedGroups(userId, groupIds)
         } }
@@ -320,6 +322,7 @@ object UserRepo {
                 it[sessionVersion] = Users.sessionVersion + 1L
             }
             if (n == 0) return@transaction null to emptyList()
+            AccountRepo.revokeShares(userId)
             // DELETE … RETURNING: the cache keys are taken from exactly the rows this statement
             // deleted, including a token committed by a concurrent request after the transaction
             // began (Postgres READ COMMITTED would delete it, but a separate SELECT would miss it).
