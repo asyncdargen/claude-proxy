@@ -14,16 +14,20 @@ export interface AccountApi {
   refreshAll: () => Promise<PoolStats>;
   oauthStart: () => Promise<{ authorizeUrl: string; state: string }>;
   oauthComplete: (b: unknown) => Promise<PoolStats>;
+  oauthReauthStart: (id: number) => Promise<{ authorizeUrl: string; state: string }>;
+  oauthReauth: (id: number, b: unknown) => Promise<PoolStats>;
 }
 
 export const globalAccountApi: AccountApi = {
   create: api.createAccount, update: api.updateAccount, remove: api.deleteAccount,
   refreshOne: api.refreshOne, refreshAll: api.refreshAll, oauthStart: api.oauthStart, oauthComplete: api.oauthComplete,
+  oauthReauthStart: api.oauthReauthStart, oauthReauth: api.oauthReauth,
 };
 
 export const personalAccountApi: AccountApi = {
   create: api.createMyAccount, update: api.updateMyAccount, remove: api.deleteMyAccount,
   refreshOne: api.refreshMyOne, refreshAll: api.refreshMyAll, oauthStart: api.myOauthStart, oauthComplete: api.myOauthComplete,
+  oauthReauthStart: api.myOauthReauthStart, oauthReauth: api.myOauthReauth,
 };
 
 export type Scope = 'global' | 'personal';
@@ -523,8 +527,8 @@ function ProxyFields({ v, stored, onChange }: { v: ProxyState; stored?: AccountP
 
 /* ---------------------------------------------------------------- edit modal */
 
-export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }: {
-  a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update'];
+export function AccountEditModal({ a, groups, scope, update, accountApi, onClose, onSaved }: {
+  a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update']; accountApi?: AccountApi;
   onClose: () => void; onSaved: (s: PoolStats) => void;
 }) {
   const [name, setName] = useState(a.name);
@@ -543,6 +547,33 @@ export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const isGlobal = scope === 'global';
+  const [reauth, setReauth] = useState<{ state: string; authorizeUrl: string } | null>(null);
+  const [reauthCode, setReauthCode] = useState('');
+
+  async function startReauth() {
+    if (!accountApi) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const session = await accountApi.oauthReauthStart(a.id);
+      setReauth(session);
+      window.open(session.authorizeUrl, '_blank', 'noopener,noreferrer');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
+  async function completeReauth() {
+    if (!accountApi || !reauth) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await accountApi.oauthReauth(a.id, { state: reauth.state, code: reauthCode }));
+    } catch (e: any) {
+      setReauth(null);
+      setReauthCode('');
+      setErr(e.message);
+    } finally { setBusy(false); }
+  }
 
   async function save() {
     setBusy(true); setErr(null);
@@ -601,6 +632,19 @@ export function AccountEditModal({ a, groups, scope, update, onClose, onSaved }:
           </label>
         )}
       </details>
+      {!isApi && accountApi && (
+        <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
+          {!reauth
+            ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
+            : <>
+                <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
+                <div className="row">
+                  <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
+                  <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
+                </div>
+              </>}
+        </div>
+      )}
       <p className="hint">Type <b>{a.type === 'API_KEY' ? 'API key' : a.type.toLowerCase()}</b> · created {new Date(a.createdAt).toLocaleString()}</p>
       {err && <div className="err">{err}</div>}
     </Modal>

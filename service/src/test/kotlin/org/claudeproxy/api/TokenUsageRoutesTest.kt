@@ -196,4 +196,13 @@ class TokenUsageRoutesTest {
         assertEquals(100.0,expired.used_percentage)
         assertTrue(tokenUsageWindow(WindowLimit(),now)!!.stale)
     }
+
+    @Test fun `polling usage does not change the active account`() = testApplication {
+        application { mount() }
+        pool.markActive(shared)
+        val response = client.get("/gateway/v1/usage") { header("Authorization", "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(shared, pool.activeAccountId)
+    }
+
 }

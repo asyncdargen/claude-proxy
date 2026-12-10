@@ -57,7 +57,7 @@ class AccountPool {
      * Ordered list of accounts to try for a request: one tier first (by priority, under- then
      * over-threshold), then the other (same ordering). [personalFirst] picks which tier leads —
      * personal accounts (default) or the global pool. Excludes disabled/unhealthy/
-     * hard-limited/out-of-scope accounts.
+     * hard-limited/out-of-scope accounts. Listing candidates does not change the active account.
      */
     suspend fun selectionOrder(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): List<AccountRuntime> =
         mutex.withLock { orderedCandidates(routingScope(userId, allowedGroups, allowGlobal, now), userId, personalFirst, now) }
@@ -103,7 +103,7 @@ class AccountPool {
         val byPriority = compareBy<AccountRuntime>({ it.priority }, { it.id })
         val ordered = if (personalFirst) personal.sortedWith(byPriority) + global.sortedWith(byPriority)
         else global.sortedWith(byPriority) + personal.sortedWith(byPriority)
-        ordered.also { list -> list.firstOrNull()?.let { activeAccountId = it.id } }
+        ordered
     }
 
     /** Why the pool couldn't serve, for choosing a client-facing status. */
@@ -234,18 +234,52 @@ class AccountPool {
         log.warn("Account {} hard rate-limited until {}", id, until)
     }
 
-    suspend fun updateSecretInMemory(id: Int, secret: AccountSecret, health: AccountHealth) {
-        mutex.withLock {
-            val cur = accounts[id] ?: return@withLock
-            accounts = accounts + (id to cur.copy(secret = secret, health = health))
-        }
+    /** Serialize the credential check and both writes with reauthorization and reload. */
+    internal suspend fun saveRefresh(expected: AccountRuntime, secret: AccountSecret, accountUuid: String?): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        if (!AccountRepo.updateRefreshedCredentials(cur, secret)) return@withLock false
+        accounts = accounts + (cur.id to cur.copy(secret = secret, health = AccountHealth.OK))
+        if (accountUuid != null) fillAccountUuid(cur.id, accountUuid)
+        true
     }
 
-    suspend fun setAccountUuid(id: Int, accountUuid: String) {
-        mutex.withLock {
-            val cur = accounts[id] ?: return@withLock
-            accounts = accounts + (id to cur.copy(accountUuid = accountUuid))
+    internal suspend fun saveCredentialHealth(expected: AccountRuntime, health: AccountHealth): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        if (!AccountRepo.updateCredentialHealth(cur, health)) return@withLock false
+        accounts = accounts + (cur.id to cur.copy(health = health))
+        true
+    }
+
+    internal suspend fun saveProfileUuid(expected: AccountRuntime, accountUuid: String): Boolean = mutex.withLock {
+        val cur = currentCredentials(expected) ?: return@withLock false
+        fillAccountUuid(cur.id, accountUuid)
+    }
+
+    private fun fillAccountUuid(id: Int, accountUuid: String): Boolean {
+        val cur = accounts.getValue(id)
+        if (cur.accountUuid != null || !AccountRepo.fillAccountUuid(cur, accountUuid)) return false
+        accounts = accounts + (id to cur.copy(accountUuid = accountUuid))
+        return true
+    }
+
+    private fun currentCredentials(expected: AccountRuntime): AccountRuntime? =
+        accounts[expected.id]?.takeIf { it.type == expected.type && it.secret == expected.secret }
+
+    internal suspend fun reauthorize(
+        expected: AccountRuntime, accountUuid: String, secret: AccountSecret,
+    ): Boolean = mutex.withLock {
+        val cur = accounts[expected.id]?.takeUnless { it.isApiKey } ?: return@withLock false
+        // For a legacy row, the lookup proved the identity of the old credentials. Use the
+        // proof only while those credentials are current, unless the same identity was backfilled.
+        val expectedUuid = cur.accountUuid
+        if (expectedUuid != null) {
+            if (!expectedUuid.equals(accountUuid, ignoreCase = true)) return@withLock false
+        } else if (expected.accountUuid != null || currentCredentials(expected) == null) {
+            return@withLock false
         }
+        val type = AccountRepo.reauthorize(cur, accountUuid, secret) ?: return@withLock false
+        accounts = accounts + (cur.id to cur.copy(type = type, secret = secret, accountUuid = accountUuid, health = AccountHealth.OK))
+        true
     }
 
     suspend fun setHealth(id: Int, health: AccountHealth) {

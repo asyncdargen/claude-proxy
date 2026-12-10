@@ -408,11 +408,54 @@ object AccountRepo {
         }
     }
 
-    fun updateAccountUuid(id: Int, accountUuid: String) = transaction {
-        Accounts.update({ Accounts.id eq id }) { it[Accounts.accountUuid] = accountUuid }
+    internal fun fillAccountUuid(expected: AccountRuntime, accountUuid: String): Boolean = transaction {
+        if (!lockMatchingCredentials(expected)) return@transaction false
+        Accounts.update({ (Accounts.id eq expected.id) and Accounts.accountUuid.isNull() }) {
+            it[Accounts.accountUuid] = accountUuid
+        } > 0
     }
 
-    fun updateSecret(id: Int, secret: AccountSecret) = transaction {
+    internal fun updateRefreshedCredentials(expected: AccountRuntime, secret: AccountSecret): Boolean = transaction {
+        if (!lockMatchingCredentials(expected)) return@transaction false
+        updateHealth(expected.id, AccountHealth.OK)
+        storeSecret(expected.id, secret)
+        true
+    }
+
+    internal fun updateCredentialHealth(expected: AccountRuntime, health: AccountHealth): Boolean = transaction {
+        if (!lockMatchingCredentials(expected)) return@transaction false
+        updateHealth(expected.id, health) > 0
+    }
+
+    /** Swap in the credentials from a fresh login on an existing account, keeping its id, config and usage history. */
+    internal fun reauthorize(expected: AccountRuntime, accountUuid: String, secret: AccountSecret): AccountType? = transaction {
+        if (expected.accountUuid == null && !lockMatchingCredentials(expected)) return@transaction null
+        val type = if (secret.refreshToken != null) AccountType.OAUTH else AccountType.OAUTH_STATIC
+        val updated = Accounts.update({
+            (Accounts.id eq expected.id) and (Accounts.accountUuid eq expected.accountUuid)
+        }) {
+            it[Accounts.type] = type.name
+            it[health] = AccountHealth.OK.name
+            it[Accounts.accountUuid] = accountUuid
+        }
+        if (updated == 0) return@transaction null
+        storeSecret(expected.id, secret)
+        type
+    }
+
+    private fun lockMatchingCredentials(expected: AccountRuntime): Boolean {
+        // Take the account row's write lock before reading its secret on both SQLite and Postgres.
+        // Reauthorization takes the same lock before writing its secret.
+        val locked = Accounts.update({
+            (Accounts.id eq expected.id) and (Accounts.type eq expected.type.name)
+        }) { it.update(health, health) }
+        if (locked == 0) return false
+        val current = AccountSecrets.selectAll().where { AccountSecrets.accountId eq expected.id }
+            .firstOrNull()?.get(AccountSecrets.cipherBlob)?.let(Secrets::decode)
+        return current == expected.secret
+    }
+
+    private fun storeSecret(id: Int, secret: AccountSecret) {
         AccountSecrets.upsert {
             it[accountId] = id
             it[cipherBlob] = Secrets.encode(secret)

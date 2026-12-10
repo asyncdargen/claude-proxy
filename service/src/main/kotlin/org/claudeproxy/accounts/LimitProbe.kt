@@ -97,13 +97,11 @@ class LimitProbe(
                 401, 403 -> {
                     // Token no longer accepted. Try to recover OAuth accounts; otherwise flag lost access.
                     log.warn("Probe for account {} returned {} (lost access)", accountId, resp.status.value)
-                    AccountRepo.updateHealth(accountId, AccountHealth.REFRESH_FAILED)
-                    pool.setHealth(accountId, AccountHealth.REFRESH_FAILED)
+                    pool.saveCredentialHealth(account, AccountHealth.REFRESH_FAILED)
                 }
                 in 200..299 -> {
                     if (account.health != AccountHealth.OK) {
-                        AccountRepo.updateHealth(accountId, AccountHealth.OK)
-                        pool.setHealth(accountId, AccountHealth.OK)
+                        pool.saveCredentialHealth(account, AccountHealth.OK)
                     }
                 }
             }
