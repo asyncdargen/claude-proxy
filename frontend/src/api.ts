@@ -1,4 +1,6 @@
+import { SESSION_EXPIRED_EVENT } from './ssoAuto';
 // Thin fetch wrapper for the management API. Cookies carry the session.
+let sessionGeneration = 0;
 
 export interface UserDto {
   id: number;
@@ -349,6 +351,7 @@ async function postSse(
   onEvent: (e: { type: string } & Record<string, unknown>) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  const generation = sessionGeneration;
   const res = await fetch(path, {
     method: 'POST',
     credentials: 'include',
@@ -360,6 +363,7 @@ async function postSse(
     const text = await res.text().catch(() => '');
     let message = `HTTP ${res.status}`;
     try { message = JSON.parse(text)?.message || message; } catch { /* an HTML error page */ }
+    if (!signal?.aborted) notifySessionGone(generation, res.status, message);
     throw new Error(message);
   }
   const reader = res.body.getReader();
@@ -417,6 +421,7 @@ export function continueChatStream(id: number, signal?: AbortSignal): Promise<nu
 
 /** Upload one attachment; the bytes are the body, the name rides in the query. */
 export async function uploadAttachment(file: File): Promise<ChatAttachmentDto> {
+  const generation = sessionGeneration;
   const res = await fetch(`/api/chat/attachments?name=${encodeURIComponent(file.name)}`, {
     method: 'POST',
     credentials: 'include',
@@ -425,6 +430,7 @@ export async function uploadAttachment(file: File): Promise<ChatAttachmentDto> {
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  notifySessionGone(generation, res.status, data?.message);
   if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
   return data as ChatAttachmentDto;
 }
@@ -450,11 +456,24 @@ export function localTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }
 
+/**
+ * The session ended (expired, revoked, user disabled): let the shell drop to the login screen.
+ * Only the server's "Not authenticated" (requireUser, /auth/me) — a wrong password on login or on
+ * the profile form is a 401 too and must not end the session.
+ */
+function notifySessionGone(generation: number, status: number, message: unknown): void {
+  if (generation === sessionGeneration && status === 401 && message === 'Not authenticated') {
+    sessionGeneration++;
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+}
+
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // X-Requested-With: the server's CSRF guard on body-less state changes (offboard, unlink)
   // requires it; a cross-site page cannot send it without a CORS preflight the server refuses.
   const headers: Record<string, string> = { 'X-Requested-With': 'claude-proxy' };
   if (body) headers['Content-Type'] = 'application/json';
+  const generation = sessionGeneration;
   const res = await fetch(path, {
     method,
     credentials: 'include',
@@ -464,6 +483,7 @@ async function req<T>(method: string, path: string, body?: unknown, signal?: Abo
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  if (!signal?.aborted) notifySessionGone(generation, res.status, data?.message);
   if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
   return data as T;
 }
@@ -481,11 +501,18 @@ export const api = {
     req<CatalogStatus>('POST', '/api/models/overrides', b),
   deleteModelOverride: (id: string) => req<CatalogStatus>('DELETE', `/api/models/overrides/${encodeURIComponent(id)}`),
 
-  login: (username: string, password: string) =>
-    req<UserDto>('POST', '/api/auth/login', { username, password }),
-  logout: () => req<unknown>('POST', '/api/auth/logout'),
-  me: () => req<UserDto>('GET', '/api/auth/me'),
-  oidcConfig: () => req<OidcPublicConfig>('GET', '/api/auth/oidc/config'),
+  login: async (username: string, password: string) => {
+    const user = await req<UserDto>('POST', '/api/auth/login', { username, password });
+    // Requests sent before this sign-in may still respond after the new session is set.
+    sessionGeneration++;
+    return user;
+  },
+  logout: () => {
+    sessionGeneration++;
+    return req<unknown>('POST', '/api/auth/logout');
+  },
+  me: (signal?: AbortSignal) => req<UserDto>('GET', '/api/auth/me', undefined, signal),
+  oidcConfig: (signal?: AbortSignal) => req<OidcPublicConfig>('GET', '/api/auth/oidc/config', undefined, signal),
   updateProfile: (b: { currentPassword: string; username?: string; password?: string }) =>
     req<UserDto>('PATCH', '/api/account', b),
 

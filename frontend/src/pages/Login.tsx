@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { claimAutoSso, forgetSso, navigation, rememberSso } from '../ssoAuto';
 import { api, OidcPublicConfig, UserDto } from '../api';
 
 // The callback only ever sends one of these fixed codes; anything else is shown generically.
@@ -12,24 +13,39 @@ const SSO_ERRORS: Record<string, string> = {
   unavailable: 'The identity provider is unreachable. Try again later.',
 };
 
-export function Login({ onLogin }: { onLogin: (u: UserDto) => void }) {
+export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; autoSso: boolean }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<OidcPublicConfig | null>(null);
 
+  const [ssoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error'));
+
   useEffect(() => {
-    api.oidcConfig().then(setSso).catch(() => setSso({ enabled: false, passwordLogin: true }));
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('sso_error');
-    if (code) {
-      setErr(SSO_ERRORS[code] ?? 'SSO sign-in failed.');
+    const controller = new AbortController();
+    const { signal } = controller;
+    if (ssoError !== null) {
+      forgetSso();
+      setErr(Object.prototype.hasOwnProperty.call(SSO_ERRORS, ssoError)
+        ? SSO_ERRORS[ssoError] : 'SSO sign-in failed.');
+      const params = new URLSearchParams(window.location.search);
       params.delete('sso_error');
       const rest = params.toString();
-      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
     }
-  }, []);
+    api.oidcConfig(signal).then(async (config) => {
+      const start = autoSso && config.startUrl && await claimAutoSso({
+        ssoEnabled: config.enabled, hasError: ssoError !== null, signal,
+      });
+      if (signal.aborted) return;
+      if (start && config.startUrl) navigation.start(config.startUrl);
+      else setSso(config);
+    }).catch(() => {
+      if (!signal.aborted) setSso({ enabled: false, passwordLogin: true });
+    });
+    return () => controller.abort();
+  }, [autoSso, ssoError]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -37,6 +53,7 @@ export function Login({ onLogin }: { onLogin: (u: UserDto) => void }) {
     setBusy(true);
     try {
       const u = await api.login(username, password);
+      forgetSso();
       onLogin(u);
     } catch (e: any) {
       setErr(e.message || 'Login failed');
@@ -57,7 +74,7 @@ export function Login({ onLogin }: { onLogin: (u: UserDto) => void }) {
           // A full navigation (not fetch): the server redirects to the IdP. startUrl is the
           // callback's origin, so the transaction cookie lands on the host the IdP returns to.
           <button type="button" style={{ width: '100%', marginBottom: passwordLogin ? 14 : 0 }}
-            onClick={() => window.location.assign(sso.startUrl!)}>{sso.buttonLabel || 'Sign in with SSO'}</button>
+            onClick={() => { rememberSso(); navigation.start(sso.startUrl!); }}>{sso.buttonLabel || 'Sign in with SSO'}</button>
         )}
         {passwordLogin && (
           <>

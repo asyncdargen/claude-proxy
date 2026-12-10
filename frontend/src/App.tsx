@@ -14,6 +14,7 @@ import { ModelPricing } from './pages/ModelPricing';
 import { Stats } from './pages/Stats';
 import { MyStats } from './pages/MyStats';
 import { UserStats } from './pages/UserStats';
+import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 
 interface NavDef {
   path: string;
@@ -46,19 +47,42 @@ function firstAllowedPath(u: UserDto): string {
 export function App() {
   const [user, setUser] = useState<UserDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [autoSso, setAutoSso] = useState(false);
+
+  // An API call found the session gone: show the login screen (which may re-start SSO itself).
+  useEffect(() => {
+    const onExpired = () => {
+      setAutoSso(true);
+      setUser(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   useEffect(() => {
-    api.me().then((u) => {
+    const controller = new AbortController();
+    api.me(controller.signal).then((u) => {
+      if (controller.signal.aborted) return;
       // An SSO error from an abandoned attempt is moot once a session exists: drop it from the URL.
       const params = new URLSearchParams(window.location.search);
       if (params.has('sso_error')) {
         params.delete('sso_error');
         const rest = params.toString();
-        window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+        window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
       }
       setUser(u);
-    }).catch(() => setUser(null)).finally(() => setLoading(false));
+    }).catch(() => {
+      if (!controller.signal.aborted) setUser(null);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
   }, []);
+
+  function updateUser(next: UserDto | null) {
+    setAutoSso(false);
+    setUser(next);
+  }
 
   // session probe: neutral card placeholder — we don't yet know whether this lands on the
   // login form or the app shell, so don't pre-draw either one
@@ -72,11 +96,11 @@ export function App() {
       </div>
     </div>
   );
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user) return <Login onLogin={updateUser} autoSso={autoSso} />;
 
   return (
     <BrowserRouter>
-      <Shell user={user} setUser={setUser} />
+      <Shell user={user} setUser={updateUser} />
     </BrowserRouter>
   );
 }
@@ -108,6 +132,8 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
   }
 
   async function logout() {
+    // Explicit logout: the login screen must not bounce straight back into SSO.
+    forgetSso();
     await api.logout().catch(() => {});
     setUser(null);
   }
