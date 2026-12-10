@@ -50,7 +50,7 @@ class DatapathServiceTest {
         // One OAUTH account in the global pool.
         AccountRepo.create(
             name = "acc1", type = AccountType.OAUTH, groupId = null, priority = 10,
-            threshold = 0.8, coefficient = 1.0,
+            threshold = 0.8, kind = org.claudeproxy.model.AccountKind.PRO,
             secret = AccountSecret(accessToken = "sk-ant-oat-TESTTOKEN", refreshToken = "r"),
             createdBy = adminId,
         )
@@ -86,6 +86,38 @@ class DatapathServiceTest {
         assertEquals("claude-opus-5-5", ProxyTokenRepo.normalizeModel(" claude-opus-5-5 "))
         assertTrue(runCatching { ProxyTokenRepo.normalizeModel("opus 5.5") }.isFailure)
         assertTrue(runCatching { ProxyTokenRepo.normalizeModel("a".repeat(129)) }.isFailure)
+    }
+
+    private fun accId() = org.jetbrains.exposed.sql.transactions.transaction {
+        org.claudeproxy.db.Accounts.selectAll().first()[org.claudeproxy.db.Accounts.id]
+    }
+
+    private fun limitHeaders(util5h: String, status5h: String) = mapOf(
+        "anthropic-ratelimit-unified-5h-utilization" to util5h,
+        "anthropic-ratelimit-unified-5h-status" to status5h,
+        "anthropic-ratelimit-unified-5h-reset" to (java.time.Instant.now().epochSecond + 3600).toString(),
+    )
+
+    /** A per-model 429 (haiku at 29% of the 5h window) must leave the account serving other models. */
+    @Test
+    fun `a model-scoped 429 keeps the account in rotation`() = runBlocking {
+        val svc = DatapathService(pool)
+        svc.applyOutcome(org.claudeproxy.api.UsageReport(accountId = accId(), userId = adminId, status = 429,
+            model = "claude-haiku-5-5", ratelimitHeaders = limitHeaders("0.29", "allowed")))
+        val r = svc.resolve(seededToken, "POST", "/v1/messages")
+        assertTrue(r.candidates.isNotEmpty(), "account must stay a candidate")
+        assertEquals(null, r.retryAfterSeconds)
+    }
+
+    @Test
+    fun `an exhausted-window 429 parks the account and resolve reports retry-after`() = runBlocking {
+        val svc = DatapathService(pool)
+        svc.applyOutcome(org.claudeproxy.api.UsageReport(accountId = accId(), userId = adminId, status = 429,
+            model = "claude-opus-5-5", ratelimitHeaders = limitHeaders("1.0", "rejected")))
+        val r = svc.resolve(seededToken, "POST", "/v1/messages")
+        assertTrue(r.candidates.isEmpty())
+        val secs = r.retryAfterSeconds
+        assertTrue(secs != null && secs in 3000..3600, "retry-after = $secs")
     }
 
     @Test
@@ -193,7 +225,7 @@ class DatapathServiceTest {
         val token = ProxyTokenRepo.create(uid, "$name-tok").token!!
         val accId = AccountRepo.create(
             name = "$name-personal", type = AccountType.OAUTH, groupId = null, priority = 5,
-            threshold = 0.8, coefficient = 1.0,
+            threshold = 0.8, kind = org.claudeproxy.model.AccountKind.PRO,
             secret = AccountSecret(accessToken = "sk-ant-oat-PERSONAL", refreshToken = "r"),
             createdBy = uid, ownerId = uid,
         )

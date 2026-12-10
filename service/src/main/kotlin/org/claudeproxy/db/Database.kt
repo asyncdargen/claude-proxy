@@ -12,6 +12,7 @@ import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.select
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
 import java.io.File
 import java.time.Instant
@@ -51,7 +52,8 @@ object Db {
             seedRoles()
             migrateGlobalPoolPermission()
             migrateChatPermission()
-            migrateWindowSnapshotCoefficient()
+            migrateWindowAttributionPermission()
+            migrateAccountKind()
             seedAdmin(config)
         }
         org.claudeproxy.repo.ModelPriceRepo.seedDefaults()
@@ -71,7 +73,8 @@ object Db {
             "viewer" to listOf(Permission.ACCOUNTS_VIEW, Permission.STATS_VIEW, Permission.STATS_VIEW_OWN),
             "user" to listOf(Permission.PROXY_USE, Permission.STATS_VIEW_OWN, Permission.ACCOUNTS_OWN_MANAGE, Permission.ACCOUNTS_ORDER_TOGGLE, Permission.POOL_GLOBAL_USE, Permission.ROUTING_USE, Permission.CHAT_USE),
         )
-        defaults.forEach { (roleName, perms) ->
+        defaults.forEach { (roleName, defaultsForRole) ->
+            val perms = (defaultsForRole + Permission.STATS_VIEW_WINDOW_ATTRIBUTION).distinct()
             val exists = Roles.select(Roles.id).where { Roles.name eq roleName }.any()
             if (exists) return@forEach
             val roleId = Roles.insert { it[name] = roleName }[Roles.id]
@@ -84,12 +87,24 @@ object Db {
         }
     }
 
-    /**
-     * One-time backfill for the new POOL_GLOBAL_USE permission: any role that could already
-     * reach the shared pool (i.e. has PROXY_USE) keeps that ability explicitly. Recorded in the
-     * settings table so it truly runs once — re-running on every start would resurrect the
-     * permission after an admin removes it.
-     */
+    /** One-time opt-out grant of named-user window estimates to every existing role. */
+    private fun migrateWindowAttributionPermission() {
+        // Every existing role, including custom roles, gets the permission once. Revocations persist.
+        val markerKey = "migrated:window_attribution"
+        if (Settings.selectAll().where { Settings.key eq markerKey }.any()) return
+        Roles.selectAll().map { it[Roles.id] }.forEach { rid ->
+            RolePermissions.insertIgnore {
+                it[roleId] = rid
+                it[permission] = Permission.STATS_VIEW_WINDOW_ATTRIBUTION.name
+            }
+        }
+        Settings.insert {
+            it[key] = markerKey
+            it[value] = Instant.now().toString()
+        }
+    }
+
+    /** Preserve shared pool access once for roles already holding PROXY_USE. */
     private fun migrateGlobalPoolPermission() {
         val markerKey = "migrated:pool_global_use"
         val done = Settings.selectAll().where { Settings.key eq markerKey }.any()
@@ -136,19 +151,22 @@ object Db {
     }
 
     /**
-     * One-time backfill of window_snapshots.coefficient (added for the coefficient-weighted
-     * charts). Pre-existing rows carry no recorded coefficient; set each to its account's
-     * *current* coefficient so the historical ×coef view is populated. New rows always write
-     * the live coefficient, and this touches only NULL rows — so changing an account's
-     * coefficient never rewrites old points. Idempotent (no NULLs remain after the first run).
-     * The correlated subquery form runs on both PostgreSQL and SQLite.
+     * One-time translation of the legacy capacity coefficient into the account's plan: ×20 was the
+     * Max 20x plan (now Ultra), ×5 Max, anything else Pro. API keys are not subscriptions and stay
+     * NONE. Runs once (settings marker), so a plan an admin later corrects is never overwritten.
      */
-    private fun migrateWindowSnapshotCoefficient() {
-        org.jetbrains.exposed.sql.transactions.TransactionManager.current().exec(
-            "UPDATE window_snapshots SET coefficient = " +
-                "(SELECT coefficient FROM accounts WHERE accounts.id = window_snapshots.account_id) " +
-                "WHERE coefficient IS NULL",
-        )
+    private fun migrateAccountKind() {
+        val markerKey = "migrated:account_kind"
+        if (Settings.selectAll().where { Settings.key eq markerKey }.any()) return
+        Accounts.selectAll().forEach { row ->
+            if (row[Accounts.type] == org.claudeproxy.model.AccountType.API_KEY.name) return@forEach
+            val kind = org.claudeproxy.model.AccountKind.fromLegacyCoefficient(row[Accounts.coefficient])
+            Accounts.update({ Accounts.id eq row[Accounts.id] }) { it[Accounts.kind] = kind.name }
+        }
+        Settings.insert {
+            it[key] = markerKey
+            it[value] = Instant.now().toString()
+        }
     }
 
     /** Create the bootstrap admin user from config if no users exist yet. */

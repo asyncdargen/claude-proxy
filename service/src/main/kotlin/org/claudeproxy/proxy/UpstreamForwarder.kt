@@ -85,7 +85,7 @@ class UpstreamForwarder(
         allowedGroups: Set<Int>? = null,
     ): ForwardResult {
         val method = call.request.httpMethod
-        val url = "$upstreamBaseUrl$pathAndQuery"
+        val url = "${account.upstreamBaseUrl ?: upstreamBaseUrl}$pathAndQuery"
 
         // Per-account identity: rotate the session-id and stamp this account's device-id into
         // the body's metadata. Cheap (cached) DB lookup; no-op for bodies without metadata.
@@ -97,7 +97,7 @@ class UpstreamForwarder(
         ) { origin -> org.claudeproxy.repo.SessionMapRepo.resolve(origin, account.id) }
         val outBody = rewritten.body
 
-        val statement = Http.client.prepareRequest(url) {
+        val statement = Http.clientFor(account).prepareRequest(url) {
             this.method = method
             // copy through client headers except stripped + telemetry ones
             call.request.headers.forEach { name, values ->
@@ -108,6 +108,7 @@ class UpstreamForwarder(
             }
             // Re-emit the session-id header with this account's rotated value.
             rewritten.sessionId?.let { header("X-Claude-Code-Session-Id", it) }
+            org.claudeproxy.accounts.UpstreamAuth.applyApiKeyMode(this, account.type, account.apiKeyMode)
             applyAuth(this, account)
             // Anthropic requires this header; inject a default if the client omitted it.
             if (call.request.headers["anthropic-version"] == null) {
@@ -142,14 +143,11 @@ class UpstreamForwarder(
                 // Park until retry-after if given; else, only until the window reset when the
                 // account is genuinely at its window limit (utilization ~full). A 429 at low
                 // utilization is a short burst limit — park briefly so we retry soon.
-                val retryAfter = resetInstantFrom(headerMap)
-                val maxUtil = newLimit.windows.values.mapNotNull { it.utilization }.maxOrNull() ?: 0.0
-                val until = when {
-                    retryAfter != null -> retryAfter
-                    maxUtil >= 0.95 -> newLimit.windows.values.mapNotNull { it.resetAt }.minOrNull()
-                    else -> Instant.now().plusSeconds(60)
-                }
-                pool.markRateLimited(account.id, until)
+                val until = org.claudeproxy.accounts.RateLimitPolicy.parkUntil(headerMap, newLimit)
+                log.warn("upstream 429 acct#{} -> {}; headers: {}", account.id,
+                    until?.let { "park until $it" } ?: "not parked (model/burst limit)",
+                    org.claudeproxy.accounts.RateLimitPolicy.describe(headerMap))
+                if (until != null) pool.markRateLimited(account.id, until)
                 if (canRetry) {
                     runCatching { response.readRawBytes() }
                     UsageRepo.record(account.id, userId, BilledUsage(), status.value, null, tokenId = tokenId)
@@ -330,14 +328,9 @@ class UpstreamForwarder(
     }
 
     private fun applyAuth(builder: io.ktor.client.request.HttpRequestBuilder, account: AccountRuntime) {
-        org.claudeproxy.accounts.UpstreamAuth.apply(builder, account.type, account.secret)
+        org.claudeproxy.accounts.UpstreamAuth.apply(builder, account)
     }
 
-    private fun resetInstantFrom(headers: Map<String, String>): Instant? {
-        val retryAfter = headers.entries.firstOrNull { it.key.equals("retry-after", true) }?.value
-        retryAfter?.trim()?.toLongOrNull()?.let { return Instant.now().plusSeconds(it) }
-        return null
-    }
 
     private fun modelFromRequest(bodyBytes: ByteArray): String? = try {
         if (bodyBytes.isEmpty()) null

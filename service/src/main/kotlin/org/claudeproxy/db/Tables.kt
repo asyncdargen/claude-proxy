@@ -17,8 +17,33 @@ object Users : Table("users") {
     val dailyChatCostLimit = double("daily_chat_cost_limit").nullable()
     // routing preference: true = try the global pool before this user's personal accounts.
     val preferGlobalPool = bool("prefer_global_pool").default(false)
+    // optional, admin-set, stored lower-cased. Only used to link a first OIDC login to this
+    // account (OIDC_LINK_BY_EMAIL); unique so a verified email can never match two users.
+    val email = varchar("email", 320).nullable().uniqueIndex("users_email_unique")
     val createdAt = timestamp("created_at")
     override val primaryKey = PrimaryKey(id)
+}
+
+/**
+ * External OIDC identities linked to a local user. The (issuer, subject) pair is the only stable
+ * identifier OIDC guarantees, so it — never email or username — is what a returning login is
+ * matched on. One identity per issuer per user.
+ */
+object UserIdentities : Table("user_identities") {
+    val id = integer("id").autoIncrement()
+    // CASCADE, like the other per-user tables: a release that does not know this table can still
+    // delete a user (rollback safety). UserRepo.delete also removes the rows explicitly.
+    val userId = integer("user_id").references(Users.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    val issuer = varchar("issuer", 512)
+    val subject = varchar("subject", 255)
+    val createdAt = timestamp("created_at")
+    val lastLoginAt = timestamp("last_login_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+
+    init {
+        uniqueIndex("user_identities_iss_sub", issuer, subject)
+        uniqueIndex("user_identities_user_iss", userId, issuer)
+    }
 }
 
 /** Simple key/value settings store (admin-tunable). */
@@ -47,6 +72,51 @@ object ModelPrices : Table("model_prices") {
     // per token, so it lives outside the /1M columns.
     val webSearchPrice = double("web_search_price").default(0.01)
     override val primaryKey = PrimaryKey(pattern)
+}
+
+/**
+ * The *base* price layer, under [ModelPrices]: what a pattern costs unless an operator overrides
+ * it. `origin` is `builtin` (the curated seed in ModelPriceRepo, rewritten on every start) or
+ * `synced` (pulled from the public price list by PriceSync). [ModelPrices] holds only operator
+ * overrides, which win per pattern and are never touched by a sync — so an edit made in the UI
+ * survives every price update, and deleting it falls back to the base row instead of to $0.
+ */
+object ModelPriceBase : Table("model_price_base") {
+    val pattern = varchar("pattern", 64)
+    val inputPrice = double("input_price").default(0.0)
+    val outputPrice = double("output_price").default(0.0)
+    val cacheReadPrice = double("cache_read_price").default(0.0)
+    val cacheWritePrice = double("cache_write_price").default(0.0)
+    val cacheWrite1hPrice = double("cache_write_1h_price").default(0.0)
+    val fastMultiplier = double("fast_multiplier").default(2.0)
+    val webSearchPrice = double("web_search_price").default(0.01)
+    val origin = varchar("origin", 16).default("builtin")
+    val updatedAt = long("updated_at").default(0)
+    override val primaryKey = PrimaryKey(pattern)
+}
+
+/**
+ * Last model listing Anthropic returned (`/v1/models`), persisted so a restart with no healthy
+ * account still advertises the models seen before it. Replaced wholesale on every refresh.
+ */
+object ModelsLive : Table("models_live") {
+    val id = varchar("id", 128)
+    val displayName = varchar("display_name", 128).nullable()
+    val createdAt = varchar("created_at", 40).nullable()
+    val position = integer("position").default(0)
+    override val primaryKey = PrimaryKey(id)
+}
+
+/**
+ * Operator edits to the model catalogue: rename, hide, or add an id upstream does not list (a
+ * row whose id is absent from [ModelsLive] *is* a hand-added model).
+ */
+object ModelOverrides : Table("model_overrides") {
+    val id = varchar("id", 128)
+    val displayName = varchar("display_name", 128).nullable()
+    val description = varchar("description", 256).nullable()
+    val hidden = bool("hidden").default(false)
+    override val primaryKey = PrimaryKey(id)
 }
 
 object Roles : Table("roles") {
@@ -120,10 +190,26 @@ object Accounts : Table("accounts") {
     val id = integer("id").autoIncrement()
     val name = varchar("name", 128)
     val type = varchar("type", 32)
+    val apiKeyMode = varchar("api_key_mode", 32).default("CLAUDE_CODE")
+    // API keys only: an Anthropic-compatible upstream other than api.anthropic.com (another
+    // Claude Code proxy, a corporate gateway…) and whether the key goes out as x-api-key or bearer.
+    val baseUrl = varchar("base_url", 512).nullable()
+    val apiAuthStyle = varchar("api_auth_style", 16).default("X_API_KEY")
     val groupId = integer("group_id").references(AccountGroups.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.SET_NULL).nullable()
     val priority = integer("priority").default(100)
     val threshold = double("threshold").default(0.9)
+    // Legacy ×1/×5/×20 capacity coefficient, superseded by `kind`. Kept only so the one-time
+    // `migrated:account_kind` backfill can read it; nothing else uses it any more.
     val coefficient = double("coefficient").default(1.0)
+    // subscription plan (AccountKind): NONE | PRO | MAX | ULTRA — weights pool headroom only
+    val kind = varchar("kind", 16).default("NONE")
+    // optional outbound proxy for every upstream call made for this account (datapath, chat,
+    // probe, token refresh). The password is AES-GCM encrypted like the account secret.
+    val proxyType = varchar("proxy_type", 16).default("NONE")
+    val proxyHost = varchar("proxy_host", 255).nullable()
+    val proxyPort = integer("proxy_port").nullable()
+    val proxyUsername = varchar("proxy_username", 255).nullable()
+    val proxyPasswordCipher = text("proxy_password_cipher").nullable()
     val enabled = bool("enabled").default(true)
     // opt-in fallback: when every account is over its threshold, only accounts with this flag
     // stay usable past their threshold; others drop out of selection until their window resets.
@@ -194,6 +280,12 @@ object UsageEvents : Table("usage_events") {
     // "routing" → routing_tokens.id); null = pre-migration rows or token-less attempts.
     val tokenId = integer("token_id").nullable()
     override val primaryKey = PrimaryKey(id)
+    // Range reads per account (window attribution).
+    init {
+        index(false, accountId, ts)
+        // Per-user reads: the daily-limit check on every request and each user's stats.
+        index(false, userId, ts)
+    }
 }
 
 /**
@@ -219,12 +311,8 @@ object WindowSnapshots : Table("window_snapshots") {
     val accountId = integer("account_id").references(Accounts.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
     val windowKind = varchar("window_kind", 8)   // "5h" | "7d"
     val utilization = double("utilization")
-    // coefficient in effect when this point was recorded, FROZEN at write time so the
-    // ×coef-weighted charts keep their historical weighting even after an account's coefficient
-    // later changes. Nullable only for pre-migration rows; backfilled once from the account's
-    // current coefficient at startup (see Db.migrateWindowSnapshotCoefficient), and always
-    // written for new rows.
-    val coefficient = double("coefficient").nullable()
+    // Actual observed reset only; legacy rows intentionally stay NULL.
+    val resetAt = timestamp("reset_at").nullable()
     val ts = timestamp("ts")
     override val primaryKey = PrimaryKey(id)
     init { index(false, accountId, windowKind, ts) }
@@ -362,7 +450,7 @@ object OAuthAddSessions : Table("oauth_add_sessions") {
 }
 
 val ALL_TABLES = arrayOf(
-    Users, Settings, ModelPrices, Roles, RolePermissions, UserRoles, ProxyTokens, RoutingTokens,
+    Users, UserIdentities, Settings, ModelPrices, ModelPriceBase, ModelsLive, ModelOverrides, Roles, RolePermissions, UserRoles, ProxyTokens, RoutingTokens,
     AccountGroups, UserGroupAccess,
     Accounts, AccountSecrets, AccountLimits, UsageEvents, McpToolCalls, WindowSnapshots,
     OAuthAddSessions, SessionOwners, SessionMap,

@@ -25,7 +25,7 @@ class ReauthorizeTest {
     @Test fun `reauthorize swaps credentials and clears the failed health but keeps config`() = runBlocking {
         val id = AccountRepo.create(
             name="claude_01", type=AccountType.OAUTH, groupId=null, priority=1, threshold=0.99,
-            coefficient=5.0, secret=AccountSecret(accessToken="old-access", refreshToken="old-refresh"), createdBy=null)
+            kind=AccountKind.MAX, secret=AccountSecret(accessToken="old-access", refreshToken="old-refresh"), createdBy=null)
         AccountRepo.updateHealth(id, AccountHealth.REFRESH_FAILED)
 
         AccountRepo.reauthorize(id, AccountType.OAUTH, AccountSecret(accessToken="new-access", refreshToken="new-refresh", expiresAt=123L), "11111111-2222-3333-4444-555555555555")
@@ -39,14 +39,14 @@ class ReauthorizeTest {
         assertEquals("11111111-2222-3333-4444-555555555555", a.accountUuid)
         assertEquals(1, a.priority)
         assertEquals(0.99, a.threshold)
-        assertEquals(5.0, a.coefficient)
+        assertEquals(AccountKind.MAX, a.kind)
         assertEquals("claude_01", a.name)
     }
 
     @Test fun `reauthorize without a profile uuid keeps the known one and can drop to a static token`() = runBlocking {
         val id = AccountRepo.create(
             name="a", type=AccountType.OAUTH, groupId=null, priority=1, threshold=0.9,
-            coefficient=1.0, secret=AccountSecret(accessToken="old", refreshToken="old-refresh"), createdBy=null,
+            kind=AccountKind.PRO, secret=AccountSecret(accessToken="old", refreshToken="old-refresh"), createdBy=null,
             accountUuid="11111111-2222-3333-4444-555555555555")
 
         AccountRepo.reauthorize(id, AccountType.OAUTH_STATIC, AccountSecret(accessToken="static"), null)

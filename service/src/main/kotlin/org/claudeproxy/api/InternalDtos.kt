@@ -35,10 +35,15 @@ data class SessionEndRequest(val requestId: String)
 data class CandidateDto(
     val accountId: Int,
     val type: String,
+    val apiKeyMode: String = "CLAUDE_CODE",
     val deviceId: String? = null,
     // OAuth accounts only: the Anthropic account uuid for metadata.user_id.account_uuid
     val accountUuid: String? = null,
     val authHeaders: Map<String, String> = emptyMap(),
+    // custom upstream for this account ("" / null = the gateway's UPSTREAM_BASE_URL)
+    val baseUrl: String? = null,
+    // per-account outbound proxy, credentials included (null = the gateway's global egress)
+    val proxyUrl: String? = null,
     val fiveHourResetEpoch: Long? = null,
     val weeklyResetEpoch: Long? = null,
 )
@@ -61,6 +66,9 @@ data class ResolveResponse(
     // free path (token counting, model listing): the gateway echoes this back on the usage
     // report so a successful zero-token attempt stays out of the statistics.
     val free: Boolean = false,
+    // empty candidates because the reachable accounts are parked: seconds until one frees up.
+    // The gateway answers 429 + Retry-After for it; null keeps the 503 "no account" answer.
+    val retryAfterSeconds: Long? = null,
 )
 
 /**
@@ -69,6 +77,9 @@ data class ResolveResponse(
  */
 @Serializable
 data class UsageReport(
+    // per-report id from the gateway; a report seen before is acknowledged without recording,
+    // so a retried report (the first answer was slow, not lost) cannot bill a request twice
+    val reportId: String? = null,
     val accountId: Int,
     val userId: Int? = null,
     // inbound token that authenticated the request, from the resolve response.

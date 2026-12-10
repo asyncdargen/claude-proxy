@@ -25,13 +25,13 @@ interface NavDef {
 
 const NAV: NavDef[] = [
   { path: '/chat', label: 'Chat', icon: 'chat', perm: 'CHAT_USE' },
-  { path: '/dashboard', label: 'Dashboard', icon: 'dashboard', perm: 'ACCOUNTS_VIEW' },
+  { path: '/dashboard', label: 'Dashboard', icon: 'dashboard', anyPerm: ['ACCOUNTS_VIEW', 'STATS_VIEW_WINDOW_ATTRIBUTION'] },
   { path: '/my/accounts', label: 'My Accounts', icon: 'accounts', perm: 'ACCOUNTS_OWN_MANAGE' },
   { path: '/my/stats', label: 'My Stats', icon: 'mystats', perm: 'STATS_VIEW_OWN' },
   { path: '/stats', label: 'Statistics', icon: 'stats', anyPerm: ['STATS_VIEW', 'STATS_VIEW_RECENT', 'STATS_VIEW_ACCOUNTS'] },
   { path: '/tokens', label: 'Proxy Tokens', icon: 'tokens', perm: 'PROXY_USE' },
   { path: '/routing', label: 'API Routing', icon: 'routing', perm: 'ROUTING_USE' },
-  { path: '/pricing', label: 'Model Pricing', icon: 'pricing', perm: 'ADMIN' },
+  { path: '/pricing', label: 'Models & Pricing', icon: 'pricing', perm: 'ADMIN' },
   { path: '/users', label: 'Users & Roles', icon: 'users', perm: 'USERS_MANAGE' },
 ];
 
@@ -48,7 +48,16 @@ export function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.me().then(setUser).catch(() => setUser(null)).finally(() => setLoading(false));
+    api.me().then((u) => {
+      // An SSO error from an abandoned attempt is moot once a session exists: drop it from the URL.
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('sso_error')) {
+        params.delete('sso_error');
+        const rest = params.toString();
+        window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+      }
+      setUser(u);
+    }).catch(() => setUser(null)).finally(() => setLoading(false));
   }, []);
 
   // session probe: neutral card placeholder — we don't yet know whether this lands on the
@@ -165,7 +174,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
           <Routes>
             <Route path="/chat" element={<RequirePerm user={user} perm="CHAT_USE"><Chat onOpenNav={() => setDrawerOpen(true)} /></RequirePerm>} />
             <Route path="/chat/:id" element={<RequirePerm user={user} perm="CHAT_USE"><Chat onOpenNav={() => setDrawerOpen(true)} /></RequirePerm>} />
-            <Route path="/dashboard" element={<RequirePerm user={user} perm="ACCOUNTS_VIEW"><Dashboard user={user} /></RequirePerm>} />
+            <Route path="/dashboard" element={<RequirePerm user={user} anyPerm={['ACCOUNTS_VIEW', 'STATS_VIEW_WINDOW_ATTRIBUTION']}><Dashboard user={user} /></RequirePerm>} />
             <Route path="/my/accounts" element={<RequirePerm user={user} perm="ACCOUNTS_OWN_MANAGE"><MyAccounts user={user} onUserChange={setUser} /></RequirePerm>} />
             <Route path="/my/stats" element={<RequirePerm user={user} perm="STATS_VIEW_OWN"><MyStats canReset={has(user, 'STATS_RESET_OWN')} /></RequirePerm>} />
             <Route path="/stats" element={<RequirePerm user={user} anyPerm={['STATS_VIEW', 'STATS_VIEW_RECENT', 'STATS_VIEW_ACCOUNTS']}><Stats user={user} /></RequirePerm>} />
@@ -173,7 +182,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
             <Route path="/routing" element={<RequirePerm user={user} perm="ROUTING_USE"><RoutingTokens /></RequirePerm>} />
             <Route path="/pricing" element={<RequirePerm user={user} perm="ADMIN"><ModelPricing /></RequirePerm>} />
             <Route path="/user-stats/:id" element={<RequirePerm user={user} perm="USERS_MANAGE"><UserStats /></RequirePerm>} />
-            <Route path="/users" element={<RequirePerm user={user} perm="USERS_MANAGE"><Users isAdmin={has(user, 'ADMIN')} /></RequirePerm>} />
+            <Route path="/users" element={<RequirePerm user={user} perm="USERS_MANAGE"><Users isAdmin={has(user, 'ADMIN')} meId={user.id} /></RequirePerm>} />
             <Route path="*" element={<Navigate to={landing} replace />} />
           </Routes>
         </div>

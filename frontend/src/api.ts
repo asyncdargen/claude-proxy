@@ -12,11 +12,22 @@ export interface UserDto {
   dailyRoutingCostLimit: number | null;
   dailyChatCostLimit: number | null;
   preferGlobalPool: boolean;
+  // admin-set; only used to link a first SSO login
+  email?: string | null;
+  ssoLinked?: boolean;
   todayCost: number;
   todayRoutingCost: number;
   todayChatCost: number;
   todayInputTokens: number;
   todayOutputTokens: number;
+}
+
+/** Login-page hints for the optional OIDC sign-in. */
+export interface OidcPublicConfig {
+  enabled: boolean;
+  passwordLogin: boolean;
+  buttonLabel?: string | null;
+  startUrl?: string | null;
 }
 
 export interface ModelPrice {
@@ -32,7 +43,62 @@ export interface ModelPrice {
   fastMultiplier: number;
   // USD per server-side web search (billed per invocation, not per token)
   webSearchPrice: number;
+  // "builtin" (curated seed) | "synced" (public price list) | "override" (an admin edit)
+  origin?: 'builtin' | 'synced' | 'override';
+  // an override that shadows a base row: deleting it resets to that row
+  hasBase?: boolean;
 }
+
+export interface PriceSyncStatus { enabled: boolean; url: string | null; at: string | null; result: string | null; }
+
+export interface CatalogModel {
+  id: string;
+  displayName: string;
+  description: string | null;
+  // "live" (Anthropic lists it) | "builtin" (no listing yet) | "manual" (admin-added)
+  origin: 'live' | 'builtin' | 'manual';
+  hidden: boolean;
+  overridden: boolean;
+  createdAt: string | null;
+  // the pricing pattern that bills this id; null = it costs $0
+  pricePattern: string | null;
+  priceOrigin: string | null;
+  // the override's own fields; null = inherited from the listing
+  customName: string | null;
+  customDescription: string | null;
+}
+
+export interface CatalogStatus { models: CatalogModel[]; refreshedAt: string | null; refreshResult: string | null; }
+
+/** Fractions of ONE account quota, not shares of the spent portion. */
+export interface AttributionContributor {
+  key: string;
+  userId: number | null;
+  username: string;
+  amount: number;
+  method: 'cost' | 'tokens' | 'unattributed';
+}
+export interface AttributionPoint { ts: string; total: number; values: Record<string, number>; }
+export interface AttributionPeriod {
+  id: string;
+  startAt: string;
+  endAt: string | null;
+  current: boolean;
+  estimatedBounds: boolean;
+  partial: boolean;
+  observedAt: string;
+  total: number;
+  points: AttributionPoint[];
+  contributors: AttributionContributor[];
+}
+export interface AttributionWindow { kind: '5h' | '7d'; periods: AttributionPeriod[]; }
+export interface AttributionAccount {
+  accountId: number;
+  accountName: string;
+  provider: string;
+  windows: AttributionWindow[];
+}
+export interface WindowAttribution { generatedAt: string; accounts: AttributionAccount[]; }
 
 export interface WindowLimitDto {
   usageFraction: number | null;
@@ -69,15 +135,33 @@ export interface GraceDto {
   weeklyUtilization: number | null;
 }
 
+export type AccountKind = 'NONE' | 'PRO' | 'MAX' | 'ULTRA';
+export type ApiKeyMode = 'ANTHROPIC_API' | 'AGENT_SDK' | 'CLAUDE_CODE';
+export type ApiAuthStyle = 'X_API_KEY' | 'BEARER';
+export type ProxyType = 'NONE' | 'HTTP' | 'SOCKS5';
+
+/** Outbound proxy of an account. The password never comes back — only whether one is stored. */
+export interface AccountProxyDto {
+  type: ProxyType;
+  host: string;
+  port: number;
+  username: string | null;
+  hasPassword: boolean;
+}
+
 export interface AccountDto {
   id: number;
   name: string;
   type: string;
+  apiKeyMode: ApiKeyMode;
+  // API keys only: custom Anthropic-compatible upstream (null = api.anthropic.com) + how the key is sent
+  baseUrl?: string | null;
+  apiAuthStyle?: ApiAuthStyle;
   groupId: number | null;
   ownerId: number | null;
   priority: number;
   threshold: number;
-  coefficient: number;
+  kind: AccountKind;
   enabled: boolean;
   overThreshold: boolean;
   health: string;
@@ -88,6 +172,9 @@ export interface AccountDto {
   usageFraction: number | null;
   rateLimitedUntil: string | null;
   effectiveRemaining: number | null;
+  // false = upstream reports no 5-hour window (a verified Ultra plan)
+  fiveHourLimited?: boolean;
+  proxy?: AccountProxyDto | null;
   totalInputTokens: number;
   totalOutputTokens: number;
   totalCacheReadTokens: number;
@@ -357,12 +444,17 @@ export function localTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  // X-Requested-With: the server's CSRF guard on body-less state changes (offboard, unlink)
+  // requires it; a cross-site page cannot send it without a CORS preflight the server refuses.
+  const headers: Record<string, string> = { 'X-Requested-With': 'claude-proxy' };
+  if (body) headers['Content-Type'] = 'application/json';
   const res = await fetch(path, {
     method,
     credentials: 'include',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
@@ -375,11 +467,19 @@ export const api = {
   modelPrices: () => req<ModelPrice[]>('GET', '/api/model-prices'),
   setModelPrice: (b: ModelPrice) => req<ModelPrice[]>('POST', '/api/model-prices', b),
   deleteModelPrice: (pattern: string) => req<ModelPrice[]>('DELETE', `/api/model-prices/${encodeURIComponent(pattern)}`),
+  priceSyncStatus: () => req<PriceSyncStatus>('GET', '/api/model-prices/sync'),
+  syncPrices: () => req<PriceSyncStatus>('POST', '/api/model-prices/sync'),
+  modelCatalog: () => req<CatalogStatus>('GET', '/api/models'),
+  refreshModels: () => req<CatalogStatus>('POST', '/api/models/refresh'),
+  setModelOverride: (b: { id: string; displayName?: string | null; description?: string | null; hidden: boolean }) =>
+    req<CatalogStatus>('POST', '/api/models/overrides', b),
+  deleteModelOverride: (id: string) => req<CatalogStatus>('DELETE', `/api/models/overrides/${encodeURIComponent(id)}`),
 
   login: (username: string, password: string) =>
     req<UserDto>('POST', '/api/auth/login', { username, password }),
   logout: () => req<unknown>('POST', '/api/auth/logout'),
   me: () => req<UserDto>('GET', '/api/auth/me'),
+  oidcConfig: () => req<OidcPublicConfig>('GET', '/api/auth/oidc/config'),
   updateProfile: (b: { currentPassword: string; username?: string; password?: string }) =>
     req<UserDto>('PATCH', '/api/account', b),
 
@@ -419,6 +519,9 @@ export const api = {
   createUser: (b: unknown) => req<UserDto>('POST', '/api/users', b),
   updateUser: (id: number, b: unknown) => req<UserDto>('PATCH', `/api/users/${id}`, b),
   deleteUser: (id: number) => req<unknown>('DELETE', `/api/users/${id}`),
+  offboardUser: (id: number) =>
+    req<{ userId: number; proxyTokensRevoked: number; routingTokensRevoked: number }>('POST', `/api/users/${id}/offboard`),
+  unlinkUserSso: (id: number) => req<{ userId: number; identitiesUnlinked: number }>('DELETE', `/api/users/${id}/identities`),
 
   roles: () => req<{ roles: RoleDto[]; allPermissions: string[] }>('GET', '/api/roles'),
   createRole: (b: unknown) => req<unknown>('POST', '/api/roles', b),
@@ -446,6 +549,8 @@ export const api = {
   updateRoutingTokenPrompt: (id: number, systemPrompt: string | null) =>
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}`, { systemPrompt }),
 
+  windowAttribution: (days = 30, signal?: AbortSignal) =>
+    req<WindowAttribution>('GET', `/api/stats/window-attribution${qs({ days })}`, undefined, signal),
   statsSummary: () => req<UsageSummary[]>('GET', '/api/stats/summary'),
   statsRecent: () => req<UsageEvent[]>('GET', '/api/stats/recent'),
   // `tz` makes the "today" half of the breakdown the viewer's day, matching the charts.
@@ -559,15 +664,11 @@ export interface DailyStats {
 export interface WindowSeries {
   accountId: number; accountName: string | null;
   fiveHour: (number | null)[]; weekly: (number | null)[];
-  // coefficient × utilization (may exceed 1) — the ×coef toggle switches to these
-  fiveHourWeighted: (number | null)[]; weeklyWeighted: (number | null)[];
 }
 export interface WindowStats {
   buckets: string[];
   totalFiveHour: (number | null)[];          // Σ raw utilization across accounts (may exceed 1)
   totalWeekly: (number | null)[];
-  totalFiveHourWeighted: (number | null)[];  // Σ coefficient × utilization across accounts
-  totalWeeklyWeighted: (number | null)[];
   perAccount: WindowSeries[];
   canViewAccounts: boolean;
 }
@@ -576,14 +677,11 @@ export interface WindowDailySeries {
   accountId: number; accountName: string | null;
   // window-fractions burned that day: 1.0 = one whole window. Several resets in a day stack past 1.
   fiveHour: number[]; weekly: number[];
-  // the 5h burn restated in base-subscription windows (each step ×the account's coefficient)
-  fiveHourWeighted: number[];
 }
 export interface WindowDaily {
   days: string[];
   totalFiveHour: number[];
   totalWeekly: number[];
-  totalFiveHourWeighted: number[];
   perAccount: WindowDailySeries[];
   canViewAccounts: boolean;
 }
