@@ -56,7 +56,7 @@ class AccountPool {
      * Ordered list of accounts to try for a request: one tier first (by priority, under- then
      * over-threshold), then the other (same ordering). [personalFirst] picks which tier leads —
      * personal accounts (default) or the global pool. Excludes disabled/unhealthy/
-     * hard-limited/out-of-scope accounts.
+     * hard-limited/out-of-scope accounts. Listing candidates does not change the active account.
      */
     suspend fun selectionOrder(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): List<AccountRuntime> =
         mutex.withLock { orderedCandidates(userId, allowedGroups, personalFirst, allowGlobal, now) }
@@ -94,7 +94,7 @@ class AccountPool {
         val byPriority = compareBy<AccountRuntime>({ it.priority }, { it.id })
         val ordered = if (personalFirst) personal.sortedWith(byPriority) + global.sortedWith(byPriority)
         else global.sortedWith(byPriority) + personal.sortedWith(byPriority)
-        ordered.also { list -> list.firstOrNull()?.let { activeAccountId = it.id } }
+        ordered
     }
 
     /** Why the pool couldn't serve, for choosing a client-facing status. */
