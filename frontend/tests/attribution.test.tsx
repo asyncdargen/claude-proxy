@@ -170,3 +170,25 @@ it('defaults to the account with the most recent current period, not simply the 
   const select = await screen.findByLabelText('Attribution account') as HTMLSelectElement;
   expect(select.value).toBe('1');
 });
+
+it('shows a service token apart from its owner, never as "you", with its own dashed band', async () => {
+  const data = payload();
+  data.accounts[0].windows[0].periods[1] = measuredPeriod({
+    points: [
+      { ts: '2026-10-15T10:00:00Z', total: 0.1, values: { 'user:42': 0.1 } },
+      { ts: '2026-10-15T10:50:00Z', total: 0.5, values: { 'user:42': 0.3, 'service:routing:12': 0.2 } },
+    ],
+    contributors: [
+      { key: 'user:42', userId: 42, username: 'alex', amount: 0.3, method: 'cost' },
+      { key: 'service:routing:12', userId: 42, username: 'finbot · alex', amount: 0.2, method: 'cost', service: true },
+    ],
+  });
+  serve(data);
+  render(<WindowAttributionBlock user={user} />);
+  const short = await screen.findByRole('region', { name: '5-hour window' });
+  expect(within(short).getByText('alex (you)')).toBeTruthy();
+  expect(within(short).getByText('finbot · alex (service)')).toBeTruthy();
+  const band = short.querySelector('path[data-series="service:routing:12"]')!;
+  expect(band.getAttribute('stroke-dasharray')).toBe('4 3');
+  expect(short.querySelector('path[data-series="user:42"]')!.getAttribute('stroke-dasharray')).toBeNull();
+});

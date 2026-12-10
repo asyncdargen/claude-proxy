@@ -11,6 +11,21 @@ class WindowAttributionTest {
     private fun periods(samples: List<WindowSample>, events: List<AttributionUsage> = emptyList(), liveReset: Instant? = t.plusSeconds(18000), now: Instant = t.plusSeconds(600)) =
         attributeWindow(1,"5h",samples,events,mapOf(1 to "alice",2 to "bob"),liveReset,now)
 
+    @Test fun `service token spend is a separate contributor kept out of the owner's share`() {
+        // proxy and routing token ids overlap: only routing 12 is a service token here
+        val svc=mapOf(serviceKey("routing",12) to ServiceToken(1,serviceLabel("finbot","alice")))
+        val events=listOf(event(20,1,1.0).copy(serviceKey=serviceKey("proxy",12)),event(30,1,1.0).copy(serviceKey=serviceKey("routing",12)),
+            event(40,2,2.0))
+        val p=attributeWindow(1,"5h",listOf(sample(0,0.0),sample(60,0.4)),events,mapOf(1 to "alice",2 to "bob"),t.plusSeconds(18000),t.plusSeconds(600),svc).single()
+        val bot=p.contributors.single { it.service }
+        assertEquals(1,bot.userId); assertEquals("finbot · alice",bot.username); assertEquals(0.1,bot.amount,1e-9)
+        assertEquals(0.1,p.contributors.single { !it.service && it.userId == 1 }.amount,1e-9)
+        assertEquals(0.2,p.contributors.single { it.userId == 2 }.amount,1e-9)
+        val w=tokenAttributionWindow(AttributionWindow("5h",listOf(p)),1,withPoints=false)!!
+        assertEquals(10.0,w.mine_percentage,1e-9)
+        assertEquals(listOf(false),w.contributors.filter { it.service }.map { it.me })
+    }
+
     @Test fun `adding reset metadata to legacy readings does not invent a new quota period`() {
         val end=t.plusSeconds(18000)
         val ps=periods(listOf(sample(0,0.2),sample(60,0.4,end),sample(120,0.6,end)),listOf(event(20,1,1.0),event(90,2,1.0)),liveReset=end)

@@ -13,8 +13,14 @@ import java.time.Instant
     val points: List<AttributionPoint>, val contributors: List<AttributionContributor>,
 )
 @Serializable data class AttributionPoint(val ts: String, val total: Double, val values: Map<String, Double>)
-@Serializable data class AttributionContributor(val key: String, val userId: Int?, val username: String, val amount: Double, val method: String)
-data class AttributionUsage(val accountId: Int, val userId: Int?, val ts: Instant, val cost: Double, val costKnown: Boolean, val tokens: Long)
+/** [service]: a service token's spend; [userId] is then its owner and [username] the "token · owner" label. */
+@Serializable data class AttributionContributor(val key: String, val userId: Int?, val username: String, val amount: Double, val method: String, val service: Boolean = false)
+/** [serviceKey]: "service:<source>:<tokenId>" when the request came with a service token. */
+data class AttributionUsage(val accountId: Int, val userId: Int?, val ts: Instant, val cost: Double, val costKnown: Boolean, val tokens: Long, val serviceKey: String? = null)
+/** A token marked as service, keyed by [serviceKey] in attribution. */
+data class ServiceToken(val ownerId: Int, val label: String)
+internal fun serviceKey(source: String, tokenId: Int) = "service:$source:$tokenId"
+internal fun serviceLabel(token: String, owner: String?) = if (owner == null) token else "$token · $owner"
 
 /** Headroom over the period's average rise-per-spend: model mix and caching move the real rate. */
 private const val CREDIT_SLACK = 1.25
@@ -24,7 +30,7 @@ private const val CREDIT_CARRY_SECONDS = 1800L
 /** Estimates only: request completion timestamps do not exactly align with quota header observations. */
 internal fun attributeWindow(
     accountId: Int, kind: String, samples: List<WindowSample>, events: List<AttributionUsage>,
-    names: Map<Int, String>, liveReset: Instant?, now: Instant,
+    names: Map<Int, String>, liveReset: Instant?, now: Instant, services: Map<String, ServiceToken> = emptyMap(),
 ): List<AttributionPeriod> {
     val duration = if (kind == "5h") 18000L else 604800L
     val sorted = samples.filter { it.accountId == accountId && it.kind == kind && it.util.isFinite() && it.util >= 0 && it.ts <= now }
@@ -74,7 +80,7 @@ internal fun attributeWindow(
         val reset = group.firstNotNullOfOrNull { it.resetAt } ?: liveReset?.takeIf {
             index == kept.lastIndex && group.first().ts >= it.minusSeconds(duration) && group.last().ts < it
         }
-        val p = attributePeriod(accountId,kind,group,requests,names,reset,now)
+        val p = attributePeriod(accountId,kind,group,requests,names,reset,now,services)
         if (index < kept.lastIndex) p.copy(current=false,endAt=p.endAt ?: kept[index+1].first().ts.toString()) else p
     }
     // Past ends are bounded by the window length (an idle gap after a window is not part of it)
@@ -89,7 +95,7 @@ internal fun attributeWindow(
 
 private fun attributePeriod(
     accountId: Int, kind: String, sorted: List<WindowSample>, events: java.util.ArrayDeque<AttributionUsage>,
-    names: Map<Int,String>, liveReset: Instant?, now: Instant,
+    names: Map<Int,String>, liveReset: Instant?, now: Instant, services: Map<String, ServiceToken>,
 ): AttributionPeriod {
     val values = linkedMapOf("unattributed" to sorted.first().util)
     val methods = mutableMapOf<String,String>()
@@ -101,7 +107,10 @@ private fun attributePeriod(
         val requests = mutableListOf<AttributionUsage>()
         while (events.isNotEmpty() && events.first.ts <= b.ts) requests += events.removeFirst()
         val cost = requests.all { it.costKnown && it.cost.isFinite() && it.cost > 0 }
-        Interval(b,cost,requests.groupBy { it.userId?.takeIf(names::containsKey)?.let { "user:$it" } ?: "unattributed" }
+        Interval(b,cost,requests.groupBy { event ->
+            val service = event.serviceKey?.takeIf { key -> event.userId != null && services[key]?.ownerId == event.userId }
+            service ?: event.userId?.takeIf(names::containsKey)?.let { "user:$it" } ?: "unattributed"
+        }
             .mapValues { (_, es) -> es.sumOf { if (cost) it.cost else it.tokens.coerceAtLeast(0).toDouble() } })
     }
     // The window also moves for usage the proxy never saw (the subscription used elsewhere) and
@@ -168,6 +177,7 @@ private fun attributePeriod(
         liveReset == null,liveReset == null || sorted.first().ts > start || sorted.first().util > 0,sorted.last().ts.toString(),sorted.last().util,
         if (points.size <= 200) points else (0..199).map { points[it * (points.size-1) / 199] },
         points.last().values.filterValues { it > 0 }.map { (key,amount) ->
+            services[key]?.let { return@map AttributionContributor(key,it.ownerId,it.label,amount,methods.getValue(key),service=true) }
             val uid = key.removePrefix("user:").toIntOrNull()
             AttributionContributor(key,uid,uid?.let(names::get) ?: "Unattributed",amount,if (uid == null) "unattributed" else methods.getValue(key))
         })

@@ -200,6 +200,11 @@ function RoutingTokenModal({ token, onClose, onChanged }: {
     try { await api.setRoutingTokenEnabled(token.id, v); onChanged(); }
     catch (e: any) { setErr(e.message); }
   }
+  async function setService(v: boolean) {
+    setErr(null);
+    try { await api.setRoutingTokenService(token.id, v); onChanged(); }
+    catch (e: any) { setErr(e.message); }
+  }
 
   return (
     <Modal title={`Token · ${token.name}`} onClose={onClose} width={560}
@@ -221,6 +226,15 @@ function RoutingTokenModal({ token, onClose, onChanged }: {
           </p>
         </div>
         <Switch checked={token.enabled} onChange={setEnabled} />
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', marginTop: 14 }}>
+        <div>
+          <b>Service token</b>
+          <p className="hint" style={{ margin: '2px 0 0' }}>
+            For a bot or pipeline, not your own work: window attribution shows its spend apart from yours.
+          </p>
+        </div>
+        <Switch checked={!!token.service} onChange={setService} />
       </div>
 
       <h3 style={{ margin: '20px 0 4px', fontSize: 14 }}>Static system prompt</h3>

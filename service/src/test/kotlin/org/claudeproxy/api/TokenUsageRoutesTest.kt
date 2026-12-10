@@ -137,6 +137,48 @@ class TokenUsageRoutesTest {
             assertEquals(setOf("scope", "available", "rate_limits"), plain["accounts"]!!.jsonArray[1].jsonObject.keys)
         }
     }
+    @Test fun `full attribution preserves separate service series without publishing token labels`() = testApplication {
+        application { mount() }
+        val privateLabel = "operator-only token label"
+        val proxy = ProxyTokenRepo.create(bob, privateLabel).id
+        val routing = RoutingTokenRepo.create(bob, privateLabel).id
+        val otherUser = UserRepo.create("Service token 1", "pw", listOf("user"), emptyList(), null)
+        assertTrue(ProxyTokenRepo.setService(proxy, bob, true))
+        assertTrue(RoutingTokenRepo.setService(routing, bob, true))
+        val t = Instant.now().minusSeconds(600)
+        org.jetbrains.exposed.sql.transactions.transaction {
+            for ((seconds, utilization) in listOf(0L to 0.0, 60L to 0.4)) WindowSnapshots.insert {
+                it[accountId] = shared; it[windowKind] = "5h"; it[ts] = t.plusSeconds(seconds)
+                it[WindowSnapshots.utilization] = utilization
+            }
+            for ((owner, eventSource, eventToken) in listOf(
+                Triple(bob, "proxy", proxy), Triple(bob, "routing", routing), Triple(otherUser, "proxy", null),
+            )) UsageEvents.insert {
+                it[accountId] = shared; it[userId] = owner; it[ts] = t.plusSeconds(30)
+                it[sourceCol] = eventSource; it[tokenId] = eventToken; it[cost] = 1.0; it[inputTokens] = 20
+            }
+        }
+
+        val response = client.get("/gateway/v1/usage?attribution=full") { header("Authorization", "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val text = response.bodyAsText()
+        val account = Json.parseToJsonElement(text).jsonObject["accounts"]!!.jsonArray[1].jsonObject
+        val window = account["attribution"]!!.jsonObject["five_hour"]!!.jsonObject
+        val people = window["contributors"]!!.jsonArray.map { it.jsonObject }
+        val services = people.filter { it["service"]?.jsonPrimitive?.boolean == true }
+        assertEquals(2, services.size)
+        assertTrue(services.none { it["me"]!!.jsonPrimitive.boolean })
+        val labels = people.map { it["username"]!!.jsonPrimitive.content }.toSet()
+        assertEquals(3, labels.size)
+        assertTrue("Service token 1" in labels)
+        val lastPoint = window["points"]!!.jsonArray.last().jsonObject["values"]!!.jsonObject
+        assertEquals(labels, lastPoint.keys)
+        assertEquals(40.0, lastPoint.values.sumOf { it.jsonPrimitive.double }, 1e-9)
+        assertFalse(privateLabel in text)
+        assertFalse("service:proxy:" in text)
+        assertFalse("service:routing:" in text)
+    }
+
     @Test fun `attribution is computed once per interval and its failure keeps the quota snapshot`() = testApplication {
         application { mount() }
         var loads = 0

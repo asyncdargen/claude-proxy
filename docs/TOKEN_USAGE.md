@@ -35,8 +35,12 @@ record usage or mark an active session. Responses use `Cache-Control: no-store`.
   `seven_day`, each null without a known current period. A window holds `started_at`,
   `resets_at`, `observed_at` (Unix seconds), `partial` (the period's beginning was not
   observed), `total_percentage`, `mine_percentage` (the caller's part of the total) and
-  `contributors`: `username`, `percentage`, `me`, largest first. `full` adds `points`
-  (at most 200): `ts`, `total` and `values` by username, for a stacked chart.
+  `contributors`: `username`, `percentage`, `me`, `service`, largest first. A token its owner
+  marked as service (a bot or pipeline) is its own contributor with `service: true` and
+  a generic label such as `Service token 1`. Its usage is excluded from `mine_percentage`
+  and its `me` value is false. The management stats display configured names. After a
+  token is deleted, its usage stays with the recorded owner. `full` adds up to 200
+  `points` with `ts`, `total` and `values` keyed by contributor label for a stacked chart.
 
 These are the estimates of the management window-attribution statistics, in percent of the
 quota. Usernames of everyone who spent an account's window are visible to every token holder

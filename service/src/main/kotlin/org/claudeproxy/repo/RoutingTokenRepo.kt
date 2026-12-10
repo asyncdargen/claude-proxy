@@ -70,6 +70,7 @@ object RoutingTokenRepo {
                 lastUsedAt = row[RoutingTokens.lastUsedAt]?.toString(),
                 systemPrompt = row[RoutingTokens.systemPrompt],
                 enabled = row[RoutingTokens.enabled],
+                service = row[RoutingTokens.service],
             )
         }
     }
@@ -87,6 +88,11 @@ object RoutingTokenRepo {
         }
         if (updated && hash != null) MemoryCache.evict("cp:rtok:$hash")
         return updated
+    }
+
+    /** Mark a token as a service token or back (own tokens only). Affects statistics only. */
+    fun setService(id: Int, userId: Int, service: Boolean): Boolean = transaction {
+        RoutingTokens.update({ (RoutingTokens.id eq id) and (RoutingTokens.userId eq userId) }) { it[RoutingTokens.service] = service } > 0
     }
 
     /**

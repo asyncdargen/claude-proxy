@@ -253,6 +253,8 @@ data class ProxyTokenDto(
     val enabled: Boolean = true,
     // model that replaces whatever the client asks for (proxy tokens only; null = client's choice)
     val defaultModel: String? = null,
+    // service token: window attribution shows its spend separately from the owner's
+    val service: Boolean = false,
 )
 
 @Serializable

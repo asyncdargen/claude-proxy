@@ -7,9 +7,10 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** Fixed query count: shared accounts, limits, snapshots, events and display names once each.
+/** Fixed query count: shared accounts, limits, snapshots, display names, service tokens of both
+ * namespaces and events once each.
  * The extra week recovers the beginning of a period intersecting the requested range. No
- * credential tables or runtime account objects are read/serialized by this endpoint.
+ * credential columns or runtime account objects are read by this endpoint.
  */
 object WindowAttributionRepo {
     fun fetch(days: Int, now: Instant = Instant.now()): WindowAttributionResponse = transaction {
@@ -40,19 +41,30 @@ object WindowAttributionRepo {
             points.groupBy { it.ts }.values.map { same -> same.firstOrNull { it.resetAt != null } ?: same.last() }
         }
         // Cost counts as known only when positive (checked in attributeWindow); otherwise tokens are used.
+        val names = Users.select(Users.id,Users.username).associate { it[Users.id] to it[Users.username] }
+        // Token ids of the two namespaces overlap: the key carries the source.
+        val services = buildMap {
+            ProxyTokens.select(ProxyTokens.id,ProxyTokens.userId,ProxyTokens.name).where { ProxyTokens.service eq true }.forEach {
+                put(serviceKey("proxy",it[ProxyTokens.id]),ServiceToken(it[ProxyTokens.userId],serviceLabel(it[ProxyTokens.name],names[it[ProxyTokens.userId]])))
+            }
+            RoutingTokens.select(RoutingTokens.id,RoutingTokens.userId,RoutingTokens.name).where { RoutingTokens.service eq true }.forEach {
+                put(serviceKey("routing",it[RoutingTokens.id]),ServiceToken(it[RoutingTokens.userId],serviceLabel(it[RoutingTokens.name],names[it[RoutingTokens.userId]])))
+            }
+        }
         val events = UsageEvents.select(UsageEvents.accountId,UsageEvents.userId,UsageEvents.ts,UsageEvents.cost,
-            UsageEvents.inputTokens,UsageEvents.outputTokens,UsageEvents.cacheReadTokens,UsageEvents.cacheWriteTokens)
+            UsageEvents.inputTokens,UsageEvents.outputTokens,UsageEvents.cacheReadTokens,UsageEvents.cacheWriteTokens,
+            UsageEvents.sourceCol,UsageEvents.tokenId)
             .where { (UsageEvents.accountId inList ids) and (UsageEvents.ts greaterEq lookback) and (UsageEvents.ts lessEq now) }
             .map { AttributionUsage(it[UsageEvents.accountId],it[UsageEvents.userId],it[UsageEvents.ts],it[UsageEvents.cost],true,
                 it[UsageEvents.inputTokens].coerceAtLeast(0)+it[UsageEvents.outputTokens].coerceAtLeast(0)+
-                    it[UsageEvents.cacheReadTokens].coerceAtLeast(0)+it[UsageEvents.cacheWriteTokens].coerceAtLeast(0)) }
+                    it[UsageEvents.cacheReadTokens].coerceAtLeast(0)+it[UsageEvents.cacheWriteTokens].coerceAtLeast(0),
+                it[UsageEvents.tokenId]?.let { id -> serviceKey(it[UsageEvents.sourceCol],id) }) }
             .groupBy { it.accountId }
-        val names = Users.select(Users.id,Users.username).associate { it[Users.id] to it[Users.username] }
         val resets = limits.associate { (it[AccountLimits.accountId] to it[AccountLimits.windowKind]) to it[AccountLimits.resetAt] }
         WindowAttributionResponse(now.toString(),accounts.map { account ->
             val id = account[Accounts.id]
             AttributionAccount(id,account[Accounts.name],"ANTHROPIC",listOf("5h","7d").map { kind ->
-                val periods = attributeWindow(id,kind,byWindow[id to kind].orEmpty(),events[id].orEmpty(),names,resets[id to kind],now)
+                val periods = attributeWindow(id,kind,byWindow[id to kind].orEmpty(),events[id].orEmpty(),names,resets[id to kind],now,services)
                     .filter { Instant.parse(it.observedAt) >= start }
                 AttributionWindow(kind,periods)
             })
