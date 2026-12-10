@@ -10,7 +10,7 @@ import java.time.temporal.ChronoUnit
 /** Fixed query count: shared accounts, limits, snapshots, display names, service tokens of both
  * namespaces and events once each.
  * The extra week recovers the beginning of a period intersecting the requested range. No
- * credential tables or runtime account objects are read/serialized by this endpoint.
+ * credential columns or runtime account objects are read by this endpoint.
  */
 object WindowAttributionRepo {
     fun fetch(days: Int, now: Instant = Instant.now()): WindowAttributionResponse = transaction {

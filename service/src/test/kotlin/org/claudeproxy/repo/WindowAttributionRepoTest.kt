@@ -34,7 +34,9 @@ class WindowAttributionRepoTest {
                 for ((seconds,user,cost) in listOf(Triple(20L,alice,1.0),Triple(40L,bob,3.0),Triple(90L,alice,0.0))) UsageEvents.insert {
                     it[accountId]=id; it[userId]=user; it[ts]=t.plusSeconds(seconds); it[UsageEvents.cost]=cost
                     it[inputTokens]=20
-                    if (user == bob) { it[sourceCol]="routing"; it[tokenId]=bobBot } else { it[sourceCol]="proxy"; it[tokenId]=aliceProxy }
+                    // The last row has the service token's namespace/ID but a different recorded owner.
+                    if (user == bob || seconds == 90L) { it[sourceCol]="routing"; it[tokenId]=bobBot }
+                    else { it[sourceCol]="proxy"; it[tokenId]=aliceProxy }
                 }
             }
             val statements=mutableListOf<String>()
@@ -59,6 +61,12 @@ class WindowAttributionRepoTest {
             assertEquals("tokens",users.getValue("alice").method)
             assertEquals(0.2,users.getValue("Unattributed").amount,1e-9)
             assertTrue(response.accounts.drop(1).all { it.windows.all { it.periods.isEmpty() } })
+
+            assertTrue(RoutingTokenRepo.delete(bobBot,bob))
+            val afterDelete = WindowAttributionRepo.fetch(1,t.plusSeconds(180))
+                .accounts.first().windows.single { it.kind == "5h" }.periods.single()
+            assertFalse(afterDelete.contributors.any { it.service })
+            assertEquals(0.3,afterDelete.contributors.single { it.userId == bob }.amount,1e-9)
         } finally { file.delete() }
     }
 

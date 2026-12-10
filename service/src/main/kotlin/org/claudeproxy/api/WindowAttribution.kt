@@ -104,8 +104,9 @@ private fun attributePeriod(
         val requests = mutableListOf<AttributionUsage>()
         while (events.isNotEmpty() && events.first.ts <= b.ts) requests += events.removeFirst()
         val cost = requests.all { it.costKnown && it.cost.isFinite() && it.cost > 0 }
-        Interval(b,cost,requests.groupBy {
-            it.serviceKey?.takeIf(services::containsKey) ?: it.userId?.takeIf(names::containsKey)?.let { "user:$it" } ?: "unattributed"
+        Interval(b,cost,requests.groupBy { event ->
+            val service = event.serviceKey?.takeIf { key -> event.userId != null && services[key]?.ownerId == event.userId }
+            service ?: event.userId?.takeIf(names::containsKey)?.let { "user:$it" } ?: "unattributed"
         }
             .mapValues { (_, es) -> es.sumOf { if (cost) it.cost else it.tokens.coerceAtLeast(0).toDouble() } })
     }
