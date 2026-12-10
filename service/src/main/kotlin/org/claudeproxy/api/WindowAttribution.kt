@@ -28,6 +28,9 @@ internal fun attributeWindow(
 ): List<AttributionPeriod> {
     val duration = if (kind == "5h") 18000L else 604800L
     val sorted = samples.filter { it.accountId == accountId && it.kind == kind && it.util.isFinite() && it.util >= 0 && it.ts <= now }
+        // Observed at/after its own reset: a stale header of the window that already ended. Kept,
+        // it opened the next period with the old high utilization and hid all of its growth.
+        .filter { sample -> sample.resetAt?.let { sample.ts < it } ?: true }
         .map { sample ->
             val reset = sample.resetAt?.takeIf { sample.ts < it && sample.ts >= it.minusSeconds(duration) }
             sample.copy(resetAt=reset)
