@@ -49,6 +49,7 @@ object Db {
 
         transaction(database) {
             SchemaUtils.createMissingTablesAndColumns(*ALL_TABLES)
+            UsageRollupState.install(this)
             seedRoles()
             migrateGlobalPoolPermission()
             migrateChatPermission()
