@@ -20,6 +20,18 @@ class WindowAttributionTest {
         assertFalse(ps.single().estimatedBounds)
     }
 
+    @Test fun `a stale reading of the expired window right after reset does not swallow the new period`() {
+        // Just after a reset, the header can still report the expired window.
+        // That reading must not become the baseline of the new window.
+        val r=t.plusSeconds(18000); val next=r.plusSeconds(18000)
+        val ps=periods(listOf(sample(17_900,0.98,r),sample(18_001,0.98,r),sample(18_061,0.0,next),sample(18_600,0.2,next)),
+            listOf(event(18_300,1,1.0)),liveReset=next,now=t.plusSeconds(18_700))
+        val cur=ps.single { it.current }
+        assertEquals(0.2,cur.contributors.single().amount,1e-9)
+        assertEquals(1,cur.contributors.single().userId)
+        assertEquals(0.0,cur.points.first().total)
+    }
+
     @Test fun `zero opening baseline at known start is complete but missing baseline is partial`() {
         val complete=periods(listOf(sample(0,0.0),sample(60,0.2))).single()
         assertFalse(complete.partial)
