@@ -12,7 +12,9 @@ function approx(value: number): string {
 }
 function timestamp(value: string): string { return new Date(value).toLocaleString(); }
 function contributorName(c: AttributionPeriod['contributors'][number], me: number): string {
-  return c.userId == null || c.key === 'unattributed' ? 'Unattributed' : `${c.username}${c.userId === me ? ' (you)' : ''}`;
+  if (c.userId == null || c.key === 'unattributed') return 'Unattributed';
+  if (c.service) return `${c.username} (service)`;
+  return `${c.username}${c.userId === me ? ' (you)' : ''}`;
 }
 
 /** Default account: most windows with a current period, then most windows with any data, then freshest reading. */
@@ -29,7 +31,10 @@ function defaultAccount(accounts: WindowAttribution['accounts']): WindowAttribut
 }
 
 function contributorColor(c: AttributionPeriod['contributors'][number]): string {
-  return c.userId == null || c.key === 'unattributed' ? 'var(--muted)' : SERIES_COLORS[Math.abs(c.userId) % SERIES_COLORS.length];
+  if (c.userId == null || c.key === 'unattributed') return 'var(--muted)';
+  // a service token gets its own color, stable by key, so it never blends into its owner's band
+  const seed = c.service ? [...c.key].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7) : c.userId;
+  return SERIES_COLORS[Math.abs(seed) % SERIES_COLORS.length];
 }
 
 /** Only connect observed samples, linearly, at their actual timestamps. No synthetic reset/baseline samples. */
@@ -53,7 +58,7 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
   const first = times[0], last = times[times.length - 1];
   const x = (time: number) => first === last ? (left + right) / 2 : left + (time - first) / (last - first) * (right - left);
   let accumulated = points.map(() => 0);
-  const layers = [...period.contributors].sort((a, b) => (a.userId ?? Infinity) - (b.userId ?? Infinity)).map((c) => {
+  const layers = [...period.contributors].sort((a, b) => ((a.userId ?? Infinity) - (b.userId ?? Infinity)) || (Number(!!a.service) - Number(!!b.service)) || a.key.localeCompare(b.key)).map((c) => {
     const lower = accumulated;
     const upper = points.map((p, i) => lower[i] + (p.values[c.key] ?? 0));
     accumulated = upper;
@@ -80,7 +85,8 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
       </g>)}
       {layers.map(({ c, lower, upper }) => <path key={c.key} data-series={c.key}
         d={`${line(upper)} ${lower.map((_, j) => { const i = lower.length - 1 - j; return `L${x(times[i])} ${y(lower[i])}`; }).join(' ')} Z`}
-        fill={contributorColor(c)} fillOpacity="0.38" stroke={contributorColor(c)} strokeWidth="1" />)}
+        fill={contributorColor(c)} fillOpacity={c.service ? 0.2 : 0.38} stroke={contributorColor(c)} strokeWidth="1"
+        strokeDasharray={c.service ? '4 3' : undefined} />)}
       <path d={line(points.map((p) => p.total))} fill="none" stroke="var(--text)" strokeWidth="1.6" />
       {points.map((p, i) => <circle key={`${p.ts}:${i}`} data-ts={p.ts} cx={x(times[i])} cy={y(p.total)} r="2" fill="var(--text)" />)}
       {first === last ? <text x={x(first)} y={height - 12} textAnchor="middle" fill="var(--muted)" fontSize="10">{timeLabel(first)}</text>

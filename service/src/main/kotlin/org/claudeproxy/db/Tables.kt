@@ -147,6 +147,9 @@ object ProxyTokens : Table("proxy_tokens") {
     // optional model forced onto every request made with this token, whatever the client asked
     // for. Claude Code's own notation: a `[1m]` suffix also turns on the 1M-context beta.
     val defaultModel = varchar("default_model", 128).nullable()
+    // service token (a bot or pipeline, not the owner's own work): its spend is shown as a
+    // separate contributor in window attribution instead of being merged into the owner.
+    val service = bool("service").default(false)
     val createdAt = timestamp("created_at")
     val lastUsedAt = timestamp("last_used_at").nullable()
     override val primaryKey = PrimaryKey(id)
@@ -166,6 +169,9 @@ object RoutingTokens : Table("routing_tokens") {
     // Claude Code block — i.e. ahead of (higher priority than) any client-supplied system.
     val systemPrompt = text("system_prompt").nullable()
     val enabled = bool("enabled").default(true)
+    // service token (a bot or pipeline, not the owner's own work): its spend is shown as a
+    // separate contributor in window attribution instead of being merged into the owner.
+    val service = bool("service").default(false)
     val createdAt = timestamp("created_at")
     val lastUsedAt = timestamp("last_used_at").nullable()
     override val primaryKey = PrimaryKey(id)

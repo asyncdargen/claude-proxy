@@ -24,7 +24,7 @@ data class TokenUsageWindow(val used_percentage: Double?, val resets_at: Long?, 
 @Serializable
 data class TokenRateLimits(val five_hour: TokenUsageWindow?, val seven_day: TokenUsageWindow?)
 @Serializable
-data class TokenAttributionContributor(val username: String, val percentage: Double, val me: Boolean)
+data class TokenAttributionContributor(val username: String, val percentage: Double, val me: Boolean, val service: Boolean = false)
 @Serializable
 data class TokenAttributionPoint(val ts: Long, val total: Double, val values: Map<String, Double>)
 @OptIn(ExperimentalSerializationApi::class)
@@ -98,15 +98,15 @@ internal fun tokenAttributionWindow(window: AttributionWindow?, userId: Int, wit
     val period = window?.periods?.lastOrNull()?.takeIf { it.current } ?: return null
     // Usernames are unique; only the bucket of unmatched usage could share its label with one.
     val names = period.contributors.associate {
-        it.key to if (it.userId != null && it.username == "Unattributed") "Unattributed (user)" else it.username
+        it.key to if (!it.service && it.userId != null && it.username == "Unattributed") "Unattributed (user)" else it.username
     }
     return TokenAttributionWindow(
         started_at = Instant.parse(period.startAt).epochSecond, resets_at = period.endAt?.let { Instant.parse(it).epochSecond },
         observed_at = Instant.parse(period.observedAt).epochSecond, partial = period.partial,
         total_percentage = period.total * 100,
-        mine_percentage = period.contributors.filter { it.userId == userId }.sumOf { it.amount } * 100,
+        mine_percentage = period.contributors.filter { !it.service && it.userId == userId }.sumOf { it.amount } * 100,
         contributors = period.contributors.sortedByDescending { it.amount }
-            .map { TokenAttributionContributor(names.getValue(it.key), it.amount * 100, it.userId == userId) },
+            .map { TokenAttributionContributor(names.getValue(it.key), it.amount * 100, !it.service && it.userId == userId, it.service) },
         points = if (!withPoints) null else period.points.map { point ->
             TokenAttributionPoint(Instant.parse(point.ts).epochSecond, point.total * 100,
                 point.values.mapNotNull { (key, amount) -> names[key]?.let { it to amount * 100 } }.toMap())

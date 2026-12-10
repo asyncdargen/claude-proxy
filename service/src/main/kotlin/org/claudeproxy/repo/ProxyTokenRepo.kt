@@ -88,6 +88,7 @@ object ProxyTokenRepo {
                 createdAt = row[ProxyTokens.createdAt].toString(),
                 lastUsedAt = row[ProxyTokens.lastUsedAt]?.toString(),
                 enabled = row[ProxyTokens.enabled],
+                service = row[ProxyTokens.service],
                 defaultModel = row[ProxyTokens.defaultModel],
             )
         }
@@ -109,6 +110,11 @@ object ProxyTokenRepo {
         }
         if (updated && hash != null) MemoryCache.evict("cp:tok:$hash")
         return updated
+    }
+
+    /** Mark a token as a service token or back (own tokens only). Affects statistics only. */
+    fun setService(id: Int, userId: Int, service: Boolean): Boolean = transaction {
+        ProxyTokens.update({ (ProxyTokens.id eq id) and (ProxyTokens.userId eq userId) }) { it[ProxyTokens.service] = service } > 0
     }
 
     /**

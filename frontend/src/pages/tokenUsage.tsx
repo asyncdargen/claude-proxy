@@ -96,6 +96,7 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
                   <td>
                     <span className={t.enabled ? undefined : 'hint'}>{t.name}</span>
                     {!t.enabled && <span className="badge muted" style={{ marginLeft: 8 }}>disabled</span>}
+                    {t.service && <span className="badge muted" style={{ marginLeft: 8 }} title="Shown apart from you in window attribution">service</span>}
                     {t.systemPrompt && <span className="badge accent" style={{ marginLeft: 8 }} title={t.systemPrompt}>prompt</span>}
                     {t.defaultModel && <span className="badge accent mono" style={{ marginLeft: 8 }} title="Every request of this token runs on this model">{t.defaultModel}</span>}
                   </td>

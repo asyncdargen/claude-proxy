@@ -12,7 +12,7 @@ import java.time.Instant
 import kotlin.test.*
 
 class WindowAttributionRepoTest {
-    @Test fun `persisted requests produce named attribution without limits in five range queries regardless of account count`() {
+    @Test fun `persisted requests produce named attribution without limits in seven range queries regardless of account count`() {
         val file=freshDb()
         try {
             val t=Instant.parse("2026-10-15T00:00:00Z")
@@ -20,6 +20,13 @@ class WindowAttributionRepoTest {
             val bob=UserRepo.create("bob","pw",listOf("user"),emptyList(),null)
             val ids=(1..10).map { AccountRepo.create("shared-$it",AccountType.OAUTH,null,1,0.9,org.claudeproxy.model.AccountKind.PRO,AccountSecret(accessToken="test"),null) }
             val id=ids.first()
+            // same id in both token namespaces: only bob's routing token is a service token
+            val aliceProxy=ProxyTokenRepo.create(alice,"laptop").id
+            val bobBot=RoutingTokenRepo.create(bob,"bot").id
+            assertEquals(aliceProxy,bobBot)
+            assertTrue(RoutingTokenRepo.setService(bobBot,bob,true))
+            assertFalse(RoutingTokenRepo.setService(bobBot,alice,true))
+            assertTrue(RoutingTokenRepo.listForUser(bob).single().service)
             transaction {
                 for ((seconds,util) in listOf(0L to 0.2,60L to 0.6,120L to 0.8)) WindowSnapshots.insert {
                     it[accountId]=id; it[windowKind]="5h"; it[ts]=t.plusSeconds(seconds); it[utilization]=util
@@ -27,6 +34,7 @@ class WindowAttributionRepoTest {
                 for ((seconds,user,cost) in listOf(Triple(20L,alice,1.0),Triple(40L,bob,3.0),Triple(90L,alice,0.0))) UsageEvents.insert {
                     it[accountId]=id; it[userId]=user; it[ts]=t.plusSeconds(seconds); it[UsageEvents.cost]=cost
                     it[inputTokens]=20
+                    if (user == bob) { it[sourceCol]="routing"; it[tokenId]=bobBot } else { it[sourceCol]="proxy"; it[tokenId]=aliceProxy }
                 }
             }
             val statements=mutableListOf<String>()
@@ -36,14 +44,18 @@ class WindowAttributionRepoTest {
                 })
                 WindowAttributionRepo.fetch(1,t.plusSeconds(180))
             }
-            assertEquals(5,statements.count { it.startsWith("SELECT",ignoreCase=true) },statements.joinToString("\n"))
+            assertEquals(7,statements.count { it.startsWith("SELECT",ignoreCase=true) },statements.joinToString("\n"))
             assertEquals(10,response.accounts.size)
             val p=response.accounts.first().windows.single { it.kind == "5h" }.periods.single()
             assertTrue(p.estimatedBounds)
             assertEquals(0.8,p.total)
             val users=p.contributors.associateBy { it.username }
             assertEquals(0.3,users.getValue("alice").amount,1e-9)
-            assertEquals(0.3,users.getValue("bob").amount,1e-9)
+            assertEquals(0.3,users.getValue("bot · bob").amount,1e-9)
+            assertTrue(users.getValue("bot · bob").service)
+            assertEquals(bob,users.getValue("bot · bob").userId)
+            assertFalse("bob" in users)
+            assertFalse(users.getValue("alice").service)
             assertEquals("tokens",users.getValue("alice").method)
             assertEquals(0.2,users.getValue("Unattributed").amount,1e-9)
             assertTrue(response.accounts.drop(1).all { it.windows.all { it.periods.isEmpty() } })

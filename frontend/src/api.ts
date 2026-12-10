@@ -77,6 +77,8 @@ export interface AttributionContributor {
   username: string;
   amount: number;
   method: 'cost' | 'tokens' | 'unattributed';
+  // service token: userId is its owner, username the "token · owner" label
+  service?: boolean;
 }
 export interface AttributionPoint { ts: string; total: number; values: Record<string, number>; }
 export interface AttributionPeriod {
@@ -228,6 +230,8 @@ export interface ProxyTokenDto {
   enabled: boolean;
   // proxy tokens only: model that replaces whatever the client asks for ("[1m]" = 1M context)
   defaultModel?: string | null;
+  // service token (a bot, not the owner's own work): shown apart from the owner in window attribution
+  service?: boolean;
 }
 
 export interface RoleDto {
@@ -532,6 +536,8 @@ export const api = {
   // Disable/enable a token without revoking it; returns the refreshed list.
   setTokenEnabled: (id: number, enabled: boolean) =>
     req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}/enabled`, { enabled }),
+  setTokenService: (id: number, service: boolean) =>
+    req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}/service`, { service }),
   // Set (non-blank) or clear (null) the model forced onto every request of a proxy token.
   updateTokenModel: (id: number, defaultModel: string | null) =>
     req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}`, { defaultModel }),
@@ -543,6 +549,8 @@ export const api = {
   deleteRoutingToken: (id: number) => req<unknown>('DELETE', `/api/routing-tokens/${id}`),
   setRoutingTokenEnabled: (id: number, enabled: boolean) =>
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}/enabled`, { enabled }),
+  setRoutingTokenService: (id: number, service: boolean) =>
+    req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}/service`, { service }),
   // Set (non-blank) or clear (null) a routing token's static system prompt.
   updateRoutingTokenPrompt: (id: number, systemPrompt: string | null) =>
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}`, { systemPrompt }),

@@ -153,6 +153,10 @@ data class UpdateRoutingTokenRequest(val systemPrompt: String? = null)
 @Serializable
 data class UpdateProxyTokenRequest(val defaultModel: String? = null)
 
+/** PATCH body for the `…/{id}/service` sub-resource of both token kinds. */
+@Serializable
+data class UpdateTokenServiceRequest(val service: Boolean)
+
 /**
  * PATCH body for the `…/{id}/enabled` sub-resource of both token kinds. A dedicated sub-resource
  * rather than a field on [UpdateRoutingTokenRequest], which can't tell "prompt omitted" from

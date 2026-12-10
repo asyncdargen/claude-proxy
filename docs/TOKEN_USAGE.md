@@ -35,7 +35,9 @@ record usage or mark an active session. Responses use `Cache-Control: no-store`.
   `seven_day`, each null without a known current period. A window holds `started_at`,
   `resets_at`, `observed_at` (Unix seconds), `partial` (the period's beginning was not
   observed), `total_percentage`, `mine_percentage` (the caller's part of the total) and
-  `contributors`: `username`, `percentage`, `me`, largest first. `full` adds `points`
+  `contributors`: `username`, `percentage`, `me`, `service`, largest first. A token its owner
+  marked as service (a bot or pipeline) is its own contributor, `service: true`, labeled
+  `token · owner`; it is never `me` and is not part of `mine_percentage`. `full` adds `points`
   (at most 200): `ts`, `total` and `values` by username, for a stacked chart.
 
 These are the estimates of the management window-attribution statistics, in percent of the

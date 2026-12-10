@@ -619,6 +619,16 @@ private fun Route.proxyTokenRoutes() {
         if (ok) call.respond(ProxyTokenRepo.listForUser(user.id))
         else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
     }
+    // Service token: its spend is a separate contributor in window attribution (own tokens only).
+    patch("/proxy-tokens/{id}/service") {
+        val user = call.requireUser()
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val req = call.receive<UpdateTokenServiceRequest>()
+        val ok = ProxyTokenRepo.setService(id, user.id, req.service)
+        if (ok) call.respond(ProxyTokenRepo.listForUser(user.id))
+        else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+    }
     // Set/clear the model forced onto every request made with the token (own tokens only).
     patch("/proxy-tokens/{id}") {
         val user = call.requirePermission(Permission.PROXY_USE)
@@ -669,6 +679,16 @@ private fun Route.routingTokenRoutes() {
             ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         val req = call.receive<UpdateTokenEnabledRequest>()
         val ok = RoutingTokenRepo.setEnabled(id, user.id, req.enabled)
+        if (ok) call.respond(RoutingTokenRepo.listForUser(user.id))
+        else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+    }
+    // Service token: its spend is a separate contributor in window attribution (own tokens only).
+    patch("/routing-tokens/{id}/service") {
+        val user = call.requireUser()
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val req = call.receive<UpdateTokenServiceRequest>()
+        val ok = RoutingTokenRepo.setService(id, user.id, req.service)
         if (ok) call.respond(RoutingTokenRepo.listForUser(user.id))
         else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
     }
