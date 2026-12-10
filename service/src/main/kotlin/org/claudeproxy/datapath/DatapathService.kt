@@ -114,6 +114,7 @@ class DatapathService(private val pool: AccountPool) {
         val overLimit = costLimit != null && usedCost >= costLimit
 
         val order = if (overLimit) pool.selectionOrderOwned(userId) else pool.selectionOrder(userId, allowedGroups, personalFirst, allowGlobal)
+        order.firstOrNull()?.let { pool.markActive(it.id) }
         // An empty plan becomes a 503 at the gateway and records no usage at all — without this
         // line the failure leaves no trace anywhere, neither in the log nor in the stats.
         if (order.isEmpty() && !overLimit) logNoCandidate(userId, source)

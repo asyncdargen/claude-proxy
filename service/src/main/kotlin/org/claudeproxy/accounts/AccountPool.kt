@@ -55,10 +55,10 @@ class AccountPool {
      * Ordered list of accounts to try for a request: one tier first (by priority, under- then
      * over-threshold), then the other (same ordering). [personalFirst] picks which tier leads —
      * personal accounts (default) or the global pool. Excludes disabled/unhealthy/
-     * hard-limited/out-of-scope accounts.
+     * hard-limited/out-of-scope accounts. Listing candidates does not change the active account.
      */
     suspend fun selectionOrder(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): List<AccountRuntime> =
-        mutex.withLock { orderedCandidates(userId, allowedGroups, personalFirst, allowGlobal, now).markingActive() }
+        mutex.withLock { orderedCandidates(userId, allowedGroups, personalFirst, allowGlobal, now) }
 
     /**
      * Personal-accounts-only selection order. Used when the shared-pool daily spend limit is
@@ -67,12 +67,7 @@ class AccountPool {
     suspend fun selectionOrderOwned(userId: Int, now: Instant = Instant.now()): List<AccountRuntime> = mutex.withLock {
         tierOrder(accounts.values.filter {
             it.enabled && it.health == AccountHealth.OK && !it.isHardLimited(now) && it.ownerId == userId
-        }, SelectionStrategy.current(), now).markingActive()
-    }
-
-    /** The head of a real routing order is the account the request goes to; quota-free calls never write this. */
-    private fun List<AccountRuntime>.markingActive(): List<AccountRuntime> = also { order ->
-        order.firstOrNull()?.let { activeAccountId = it.id }
+        }, SelectionStrategy.current(), now)
     }
 
     fun markActive(id: Int) { activeAccountId = id }

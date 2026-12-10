@@ -3,6 +3,7 @@ package org.claudeproxy.accounts
 import kotlinx.coroutines.runBlocking
 import org.claudeproxy.Config
 import org.claudeproxy.cache.MemoryCache
+import org.claudeproxy.datapath.DatapathService
 import org.claudeproxy.db.*
 import org.claudeproxy.model.*
 import org.claudeproxy.repo.*
@@ -19,7 +20,8 @@ class ActiveAccountTest {
     private lateinit var db: File
     private lateinit var pool: AccountPool
     private var first = 0
-    private var drained = 0
+    private var next = 0
+    private lateinit var token: String
 
     @BeforeTest fun setup() {
         db = File.createTempFile("active-account", ".db")
@@ -31,7 +33,9 @@ class ActiveAccountTest {
             databaseUser="", databasePassword="", internalToken=null))
         MemoryCache.clear()
         first = account("priority-one", priority = 1)
-        drained = account("priority-two", priority = 2)
+        next = account("priority-two", priority = 2)
+        val user = UserRepo.create("active-account-user", "pw", listOf("user"), emptyList(), null)
+        token = ProxyTokenRepo.create(user, "test").token!!
         pool = AccountPool()
         runBlocking {
             pool.reload()
@@ -49,21 +53,25 @@ class ActiveAccountTest {
     @AfterTest fun cleanup() { MemoryCache.clear(); db.delete() }
 
     @Test fun `a quota-free call does not move the active marker`() = runBlocking {
-        pool.selectionOrder(null, null)
-        assertEquals(drained, pool.activeAccountId)
+        val datapath = DatapathService(pool)
+        datapath.resolve(token, "POST", "/v1/messages")
+        assertEquals(next, pool.activeAccountId)
 
-        pool.selectAnyOrder(null, null)
+        assertTrue(datapath.resolve(token, "POST", "/v1/messages/count_tokens").free)
         pool.selectAny(null, null)
 
-        assertEquals(drained, pool.activeAccountId)
+        assertEquals(next, pool.activeAccountId)
     }
 
     @Test fun `a real routing order marks its head as active`() = runBlocking {
         assertNull(pool.activeAccountId)
 
         val order = pool.selectionOrder(null, null)
+        assertEquals(listOf(next, first), order.map { it.id })
+        assertNull(pool.activeAccountId)
 
-        assertEquals(listOf(drained, first), order.map { it.id })
-        assertEquals(drained, pool.activeAccountId)
+        DatapathService(pool).resolve(token, "POST", "/v1/messages")
+
+        assertEquals(next, pool.activeAccountId)
     }
 }
