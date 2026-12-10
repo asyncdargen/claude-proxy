@@ -1,6 +1,7 @@
 package org.claudeproxy.api
 
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -9,14 +10,17 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
+import kotlinx.coroutines.CancellationException
 import org.claudeproxy.accounts.AccountPool
 import org.claudeproxy.accounts.AccountRepo
+import org.claudeproxy.accounts.AccountRuntime
 import org.claudeproxy.accounts.AccountSecret
 import org.claudeproxy.accounts.LimitProbe
 import org.claudeproxy.repo.Totals
 import org.claudeproxy.auth.clearUserSession
 import org.claudeproxy.auth.currentUser
 import org.claudeproxy.auth.requirePermission
+import org.claudeproxy.auth.requireSameOriginWrite
 import org.claudeproxy.auth.requireUser
 import org.claudeproxy.auth.setUserSession
 import org.claudeproxy.model.AccountType
@@ -321,7 +325,7 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
     post("/accounts/oauth/complete") {
         val user = call.requirePermission(Permission.ACCOUNTS_MANAGE)
         val req = call.receive<OAuthCompleteRequest>()
-        val verifier = OAuthAddRepo.consume(req.state)
+        val verifier = OAuthAddRepo.consume(req.state, user.id)
             ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
         val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
         try {
@@ -345,6 +349,7 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
             call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed: ${e.message}"))
         }
     }
+    accountReauthRoutes("/accounts/{id}/oauth", personal = false, pool, probe)
 }
 
 // ---- personal accounts (per-user, requires accounts.own.manage) ----
@@ -424,7 +429,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
     post("/my/accounts/oauth/complete") {
         val user = call.requirePermission(Permission.ACCOUNTS_OWN_MANAGE)
         val req = call.receive<OAuthCompleteRequest>()
-        val verifier = OAuthAddRepo.consume(req.state)
+        val verifier = OAuthAddRepo.consume(req.state, user.id)
             ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
         val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
         try {
@@ -444,6 +449,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
             call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed: ${e.message}"))
         }
     }
+    accountReauthRoutes("/my/accounts/{id}/oauth", personal = true, pool, probe)
     // Switch whether the global pool or personal accounts are tried first for this user's requests.
     patch("/my/account-order") {
         val user = call.requirePermission(Permission.ACCOUNTS_ORDER_TOGGLE)
@@ -1354,6 +1360,85 @@ private fun io.ktor.server.application.ApplicationCall.rangeParams(): Triple<Int
  */
 private fun io.ktor.server.application.ApplicationCall.zoneParam(): java.time.ZoneId =
     parameters["tz"]?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: java.time.ZoneOffset.UTC
+
+private fun Route.accountReauthRoutes(path: String, personal: Boolean, pool: AccountPool, probe: LimitProbe) = route(path) {
+    suspend fun ApplicationCall.target(ownerId: Int?): AccountRuntime? {
+        val id = parameters["id"]?.toIntOrNull()
+        if (id == null) {
+            respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+            return null
+        }
+        val account = pool.get(id)?.takeIf { it.ownerId == ownerId }
+        if (account == null) {
+            respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+            return null
+        }
+        if (account.isApiKey) {
+            respond(HttpStatusCode.BadRequest, MessageResponse("API key accounts have no OAuth login"))
+            return null
+        }
+        return account
+    }
+
+    val permission = if (personal) Permission.ACCOUNTS_OWN_MANAGE else Permission.ACCOUNTS_MANAGE
+    post("/start") {
+        val user = call.requirePermission(permission)
+        call.requireSameOriginWrite()
+        val account = call.target(user.id.takeIf { personal }) ?: return@post
+        val pkce = ClaudeOAuth.newPkce()
+        val state = ClaudeOAuth.randomState()
+        OAuthAddRepo.create(state, pkce.verifier, user.id, account.id)
+        call.respond(OAuthStartResponse(ClaudeOAuth.buildAuthorizeUrl(pkce.challenge, state), state))
+    }
+
+    post("/complete") {
+        val user = call.requirePermission(permission)
+        val account = call.target(user.id.takeIf { personal }) ?: return@post
+        val req = call.receive<OAuthReauthRequest>()
+        val verifier = OAuthAddRepo.consume(req.state, user.id, account.id)
+            ?: return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("Invalid or expired state"))
+        val (code, stateFromCode) = ClaudeOAuth.splitCode(req.code)
+        if (code.isBlank() || (stateFromCode != null && stateFromCode != req.state)) {
+            return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("The code does not match this authorization"))
+        }
+
+        val client = Http.clientFor(account)
+        val expectedUuid = account.accountUuid ?: account.secret.accessToken?.let { token ->
+            profileAccountUuid(client, token)
+        }
+        if (expectedUuid == null) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse(
+                "Could not verify the existing Anthropic account. Set its verified Account UUID in Identity settings before retrying."
+            ))
+        }
+        val result = try {
+            ClaudeOAuth.exchangeCode(client, code, verifier, req.state)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return@post call.respond(HttpStatusCode.BadGateway, MessageResponse("OAuth exchange failed"))
+        }
+        val newUuid = (result.accountUuid ?: profileAccountUuid(client, result.accessToken))
+            ?.takeIf { UUID_RE.matches(it) }
+        if (newUuid == null || !expectedUuid.equals(newUuid, ignoreCase = true)) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse("Sign in to the same Anthropic account to re-authorize"))
+        }
+        val secret = AccountSecret(accessToken = result.accessToken, refreshToken = result.refreshToken, expiresAt = result.expiresAtMillis)
+        if (!pool.reauthorize(account, newUuid, secret)) {
+            return@post call.respond(HttpStatusCode.Conflict, MessageResponse("The account changed during authorization. Start again."))
+        }
+        probe.probe(account.id)
+        call.respond(if (personal) buildOwnedStats(pool, user.id) else buildPoolStats(pool))
+    }
+}
+
+private suspend fun profileAccountUuid(client: io.ktor.client.HttpClient, token: String): String? = try {
+    ClaudeOAuth.fetchAccountUuid(client, token)
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 /** The token response usually names the account; the profile is the fallback when it doesn't. */
 private suspend fun accountUuidAtLogin(result: ClaudeOAuth.TokenResult, proxy: org.claudeproxy.accounts.AccountProxy?): String? =

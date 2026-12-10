@@ -1,5 +1,6 @@
 package org.claudeproxy.accounts
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,22 +55,24 @@ class TokenRefresher(private val pool: AccountPool) {
     }
 
     suspend fun refreshOne(accountId: Int, refreshToken: String) {
+        val account = pool.get(accountId)?.takeIf {
+            it.type == AccountType.OAUTH && it.secret.refreshToken == refreshToken
+        } ?: return
         try {
             // through the account's own proxy: the refresh is part of how the account presents
-            val result = ClaudeOAuth.refresh(Http.clientFor(pool.get(accountId)?.proxy), refreshToken)
-            val cur = pool.get(accountId)?.secret ?: AccountSecret()
-            val updated = cur.copy(
+            val result = ClaudeOAuth.refresh(Http.clientFor(account), refreshToken)
+            val updated = account.secret.copy(
                 accessToken = result.accessToken,
-                refreshToken = result.refreshToken ?: cur.refreshToken,
-                expiresAt = result.expiresAtMillis ?: cur.expiresAt,
+                refreshToken = result.refreshToken ?: account.secret.refreshToken,
+                expiresAt = result.expiresAtMillis ?: account.secret.expiresAt,
             )
-            AccountRepo.updateSecret(accountId, updated)
-            result.accountUuid?.let { storeAccountUuid(accountId, it) }
-            AccountRepo.updateHealth(accountId, AccountHealth.OK)
-            pool.updateSecretInMemory(accountId, updated, AccountHealth.OK)
+            if (!pool.saveRefresh(account, updated, result.accountUuid)) return
             backoff.onSuccess(accountId)
             log.info("Refreshed token for account {}", accountId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (!pool.saveCredentialHealth(account, AccountHealth.REFRESH_FAILED)) return
             val message = e.message ?: ""
             // `invalid_grant` means the refresh token itself is gone (expired or revoked): no
             // number of retries brings it back, only a fresh "Login with Claude".
@@ -83,8 +86,6 @@ class TokenRefresher(private val pool: AccountPool) {
             } else {
                 log.warn("Refresh failed for account {}: {} — next attempt at {}", accountId, message, Instant.ofEpochMilli(nextAt))
             }
-            AccountRepo.updateHealth(accountId, AccountHealth.REFRESH_FAILED)
-            pool.setHealth(accountId, AccountHealth.REFRESH_FAILED)
         }
     }
 
@@ -105,14 +106,9 @@ class TokenRefresher(private val pool: AccountPool) {
             log.info("Account {} has no account uuid and its token cannot read the profile; set it by hand", acc.id)
             return
         }
-        storeAccountUuid(acc.id, uuid)
-    }
-
-    private suspend fun storeAccountUuid(accountId: Int, uuid: String) {
-        if (pool.get(accountId)?.accountUuid == uuid) return
-        AccountRepo.updateAccountUuid(accountId, uuid)
-        pool.setAccountUuid(accountId, uuid)
-        log.info("Account {} identified as Anthropic account {}", accountId, uuid)
+        if (pool.saveProfileUuid(acc, uuid)) {
+            log.info("Account {} identified as Anthropic account {}", acc.id, uuid)
+        }
     }
 }
 
