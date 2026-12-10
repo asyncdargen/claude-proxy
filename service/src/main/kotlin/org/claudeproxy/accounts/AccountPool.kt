@@ -25,9 +25,10 @@ class AccountPool {
         private set
 
     suspend fun reload() {
-        val loaded = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
-        mutex.withLock { accounts = loaded }
-        log.info("Loaded {} accounts", loaded.size)
+        mutex.withLock {
+            accounts = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
+            log.info("Loaded {} accounts", accounts.size)
+        }
     }
 
     suspend fun snapshot(): List<AccountRuntime> = mutex.withLock { accounts.values.sortedBy { it.priority } }
@@ -48,7 +49,8 @@ class AccountPool {
      * over-threshold (fallback). Returns null if nothing is usable.
      */
     suspend fun select(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): AccountRuntime? = mutex.withLock {
-        orderedCandidates(userId, allowedGroups, personalFirst, allowGlobal, now).firstOrNull()?.also { activeAccountId = it.id }
+        val scope = routingScope(userId, allowedGroups, allowGlobal, now)
+        orderedCandidates(scope, userId, personalFirst, now).firstOrNull()?.also { activeAccountId = it.id }
     }
 
     /**
@@ -58,7 +60,16 @@ class AccountPool {
      * hard-limited/out-of-scope accounts.
      */
     suspend fun selectionOrder(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): List<AccountRuntime> =
-        mutex.withLock { orderedCandidates(userId, allowedGroups, personalFirst, allowGlobal, now) }
+        mutex.withLock { orderedCandidates(routingScope(userId, allowedGroups, allowGlobal, now), userId, personalFirst, now) }
+
+    /** Quota snapshot and candidate order from the same authorized scope. */
+    internal suspend fun quotaSnapshot(
+        userId: Int, allowedGroups: Set<Int>?, personalFirst: Boolean, allowGlobal: Boolean, overLimit: Boolean, now: Instant,
+    ): Pair<List<AccountRuntime>, List<AccountRuntime>> = mutex.withLock {
+        val scope = routingScope(userId, allowedGroups, allowGlobal, now)
+        val usable = if (overLimit) scope.filter { it.ownerId == userId } else scope
+        scope to orderedCandidates(usable, userId, personalFirst, now)
+    }
 
     /**
      * Personal-accounts-only selection order. Used when the shared-pool daily spend limit is
@@ -87,9 +98,8 @@ class AccountPool {
      * they are in [selectAny]: these requests consume no subscription usage.
      */
     suspend fun selectAnyOrder(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean = true, allowGlobal: Boolean = true, now: Instant = Instant.now()): List<AccountRuntime> = mutex.withLock {
-        val usable = accounts.values.filter { it.enabled && it.health == AccountHealth.OK }
-        val personal = if (userId == null) emptyList() else usable.filter { it.ownerId == userId }
-        val global = if (!allowGlobal) emptyList() else usable.filter { it.inGlobalTier(userId, allowedGroups, now) }
+        val usable = routingScope(userId, allowedGroups, allowGlobal, now).filter { it.health == AccountHealth.OK }
+        val (personal, global) = usable.partition { userId != null && it.ownerId == userId }
         val byPriority = compareBy<AccountRuntime>({ it.priority }, { it.id })
         val ordered = if (personalFirst) personal.sortedWith(byPriority) + global.sortedWith(byPriority)
         else global.sortedWith(byPriority) + personal.sortedWith(byPriority)
@@ -97,24 +107,28 @@ class AccountPool {
     }
 
     /** Why the pool couldn't serve, for choosing a client-facing status. */
-    data class Availability(val enabledInScope: Int, val healthy: Int, val rateLimited: Int, val lostAccess: Int)
+    data class Availability(
+        val enabledInScope: Int, val healthy: Int, val rateLimited: Int, val lostAccess: Int,
+        val earliestReset: Instant?,
+    )
 
-    suspend fun availability(userId: Int?, allowedGroups: Set<Int>?, now: Instant = Instant.now()): Availability = mutex.withLock {
-        val inScope = accounts.values.filter { it.enabled && inUserScope(it, userId, allowedGroups, now) }
+    suspend fun availability(userId: Int?, allowedGroups: Set<Int>?, allowGlobal: Boolean = true, now: Instant = Instant.now()): Availability = mutex.withLock {
+        val inScope = routingScope(userId, allowedGroups, allowGlobal, now)
         Availability(
             enabledInScope = inScope.size,
             healthy = inScope.count { it.health == AccountHealth.OK && !it.isHardLimited(now) },
             rateLimited = inScope.count { it.health == AccountHealth.OK && it.isHardLimited(now) },
             lostAccess = inScope.count { it.health != AccountHealth.OK },
+            earliestReset = inScope.mapNotNull { account ->
+                account.limit.rateLimitedUntil ?: account.limit.windows.values.mapNotNull { it.resetAt }.minOrNull()
+            }.filter { it.isAfter(now) }.minOrNull(),
         )
     }
 
     /** Ordered candidates for a request: the preferred tier first, then the other. */
-    private fun orderedCandidates(userId: Int?, allowedGroups: Set<Int>?, personalFirst: Boolean, allowGlobal: Boolean, now: Instant): List<AccountRuntime> {
-        val healthy = accounts.values.filter { it.enabled && it.health == AccountHealth.OK && !it.isHardLimited(now) }
-        val personal = if (userId == null) emptyList() else healthy.filter { it.ownerId == userId }
-        // The shared pool is only a candidate tier when the caller may use it (POOL_GLOBAL_USE).
-        val global = if (!allowGlobal) emptyList() else healthy.filter { it.inGlobalTier(userId, allowedGroups, now) }
+    private fun orderedCandidates(scope: List<AccountRuntime>, userId: Int?, personalFirst: Boolean, now: Instant): List<AccountRuntime> {
+        val healthy = scope.filter { it.health == AccountHealth.OK && !it.isHardLimited(now) }
+        val (personal, global) = healthy.partition { userId != null && it.ownerId == userId }
         // Resolved once per request rather than per tier: a setting flip between the two calls
         // would order the tiers by different rules and read as a routing bug.
         val strategy = SelectionStrategy.current()
@@ -149,26 +163,23 @@ class AccountPool {
         it.status == LimitStatus.REJECTED || (it.usageFraction() ?: 0.0) >= 1.0
     }
 
-    /** An account is in a user's routing scope if it is their personal account or a usable pooled one. */
-    private fun inUserScope(a: AccountRuntime, userId: Int?, allowedGroups: Set<Int>?, now: Instant): Boolean =
-        (a.ownerId != null && a.ownerId == userId) || a.inGlobalTier(userId, allowedGroups, now)
-
-    /** The owner meets their own shared account in the personal tier; listing it again here would try it twice. */
-    private fun AccountRuntime.inGlobalTier(userId: Int?, allowedGroups: Set<Int>?, now: Instant): Boolean =
-        isPooled(now) && (ownerId == null || ownerId != userId) && canUseGlobal(this, allowedGroups)
+    private fun routingScope(userId: Int?, allowedGroups: Set<Int>?, allowGlobal: Boolean, now: Instant): List<AccountRuntime> {
+        val enabled = accounts.values.filter { it.enabled }
+        val owned = enabled.filter { userId != null && it.ownerId == userId }
+        if (!allowGlobal) return owned
+        val pooled = enabled.filter { canUseGlobal(it, allowedGroups) }
+        // Check the immutable snapshot's egress before consulting the DB. A safe row cannot make
+        // an older snapshot with a custom upstream or proxy eligible.
+        val loans = if (userId == null) emptyList() else pooled.filter { it.ownerId != userId && it.hasBorrowableSnapshot(now) }
+        val borrowable = AccountRepo.borrowableOwners(loans.map { it.id }, now)
+        return owned + pooled.filter { it.ownerId == null } + loans.filter { it.ownerId == borrowable[it.id] }
+    }
 
     /** A user may use an ungrouped global account always, or a grouped one only if its group is allowed. */
     private fun canUseGlobal(a: AccountRuntime, allowedGroups: Set<Int>?): Boolean {
         if (allowedGroups == null) return true          // null = all groups (admin)
         val g = a.groupId ?: return true                // ungrouped accounts are open to all
         return g in allowedGroups
-    }
-
-    /** Earliest reset time across hard-limited accounts (for the client-facing 429 hint). */
-    suspend fun earliestReset(now: Instant = Instant.now()): Instant? = mutex.withLock {
-        accounts.values.mapNotNull { rt ->
-            rt.limit.rateLimitedUntil ?: rt.limit.windows.values.mapNotNull { it.resetAt }.minOrNull()
-        }.filter { it.isAfter(now) }.minOrNull()
     }
 
     /** Nearest upcoming reset for a given window across the global pool (dashboard hint). */

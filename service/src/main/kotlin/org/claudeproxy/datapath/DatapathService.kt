@@ -7,7 +7,6 @@ import org.claudeproxy.accounts.RateLimitHeaders
 import org.claudeproxy.accounts.RateLimitPolicy
 import org.claudeproxy.api.CandidateDto
 import org.claudeproxy.api.UsageReport
-import org.claudeproxy.cache.MemoryCache
 import org.claudeproxy.model.AccountHealth
 import org.claudeproxy.model.AccountType
 import org.claudeproxy.model.LimitState
@@ -20,8 +19,6 @@ import org.claudeproxy.repo.UsageRepo
 import org.claudeproxy.repo.ModelPriceRepo
 import org.claudeproxy.repo.UserRepo
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 
 /** Why a resolve failed, mapped by the route to 401/403. */
 enum class ResolveError { BAD_TOKEN, NO_PERMISSION }
@@ -122,7 +119,8 @@ class DatapathService(private val pool: AccountPool) {
         val retryAfter = if (order.isEmpty() && !overLimit) {
             // Only a parked account comes back at a known instant; anything else (no access to
             // the pool, lost credentials) stays a 503.
-            if (pool.availability(userId, allowedGroups).rateLimited > 0) pool.earliestReset()?.let {
+            val availability = pool.availability(userId, allowedGroups, allowGlobal)
+            if (availability.rateLimited > 0) availability.earliestReset?.let {
                 maxOf(1L, java.time.Duration.between(Instant.now(), it).seconds)
             } else null
         } else null
@@ -132,7 +130,7 @@ class DatapathService(private val pool: AccountPool) {
     /** Why the pool had nothing to offer, per account in the user's reach. */
     private suspend fun logNoCandidate(userId: Int, source: String) {
         val now = Instant.now()
-        val reasons = pool.snapshot().filter { it.ownerId == userId || it.isPooled(now) }.joinToString("; ") { a ->
+        val reasons = pool.snapshot().filter { it.ownerId == userId || it.ownerId == null }.joinToString("; ") { a ->
             val util = a.limit.usageFraction()
             val why = when {
                 !a.enabled -> "disabled"
@@ -178,23 +176,12 @@ class DatapathService(private val pool: AccountPool) {
         // "recent requests" list with zero-token noise for every keystroke's context estimate.
         // Failures still land: a broken count_tokens is exactly what you want to see.
         val silent = o.free && o.status in 200..299 && billed.isEmpty()
-        val cost = if (silent) 0.0 else {
+        if (!silent) {
             UsageRepo.record(o.accountId, o.userId, billed, o.status, o.model, source, o.tokenId, o.webFetchRequests)
         }
         mark("record")
         if (o.mcpCalls.isNotEmpty()) McpUsageRepo.record(o.userId, o.tokenId, o.mcpCalls)
         mark("mcp")
-
-        // Keep the cached daily spend fresh. Only *global* (shared-pool) usage counts toward the
-        // per-user daily limit; personal accounts are the user's own quota (exempt). Proxy and
-        // routing spend accumulate under separate keys so each limit meters only its own datapath.
-        // The increment is a no-op when the key isn't cached — the next resolve recomputes from DB.
-        // `cost` is the very number persisted on the usage row, so the limit can never drift from
-        // what the stats show.
-        val ownerId = pool.get(o.accountId)?.ownerId
-        if (o.userId != null && ownerId != o.userId && cost > 0.0) {
-            MemoryCache.incrExistingByFloat(spendKey(o.userId, source), cost)
-        }
 
         val headers = o.ratelimitHeaders.orEmpty()
         val prev = pool.get(o.accountId)?.limit ?: LimitState()
@@ -248,26 +235,8 @@ class DatapathService(private val pool: AccountPool) {
         }
     }
 
-    /**
-     * Cached shared-pool daily spend (USD) for a user on one datapath. Cached in-process under
-     * `cp:spend:<source>:<user>:<utcDate>` until the next UTC midnight, with a DB recompute on
-     * miss. Public because the chat datapath meters its own limit through the same counter.
-     */
-    fun cachedDailySpend(userId: Int, source: String): Double {
-        val ttl = secondsToUtcMidnight()
-        val cached = MemoryCache.getOrLoad(spendKey(userId, source), ttl) {
-            UsageRepo.userTotals(userId, UserRepo.startOfUtcDay(), globalOnly = true, source = source).cost.toString()
-        }
-        return cached?.toDoubleOrNull() ?: 0.0
-    }
-
-    private fun spendKey(userId: Int, source: String): String =
-        "cp:spend:$source:$userId:${LocalDate.now(ZoneOffset.UTC)}"
-
-    private fun secondsToUtcMidnight(): Long {
-        val nextMidnight = LocalDate.now(ZoneOffset.UTC).plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()
-        return maxOf(1L, java.time.Duration.between(Instant.now(), nextMidnight).seconds)
-    }
+    /** Shared-pool daily spend (USD), used by the control API, quota snapshots, and chat. */
+    fun cachedDailySpend(userId: Int, source: String): Double = UsageRepo.dailyPoolSpend(userId, source)
 
 
     companion object {

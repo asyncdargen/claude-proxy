@@ -17,7 +17,7 @@ import kotlin.test.*
 /**
  * Every all-time figure is aggregated by the database instead of loading the events into the JVM.
  * Each function is checked here against the row-by-row semantics it replaced, over the same random
- * events, including the difference between borrowed usage and owner usage.
+ * events, including the distinction between lent and owner usage.
  */
 class UsageAggregationTest {
     private class Event(
@@ -148,7 +148,7 @@ class UsageAggregationTest {
         byToken.forEach { (token, rows) -> assertSame(totalsOf(rows), perToken[token], "token $token") }
     }
 
-    @Test fun `the overview matches the single pass it replaced`() {
+    @Test fun `the overview keeps display and daily limit costs separate`() {
         val limitDay = today.minus(Duration.ofHours(30))
         val rows = UsageRepo.overviewByUser(today, limitDay).associateBy { it.userId }
         assertEquals(events.map { it.user }.toSet(), rows.keys)
@@ -157,7 +157,7 @@ class UsageAggregationTest {
             val routing = mine.filter { it.source == "routing" }
             val other = mine.filter { it.source != "routing" }
             val todays = mine.filter { it.ts >= today }
-            val limits = mine.filter { it.ts >= limitDay }
+            val limits = mine.filter { it.ts >= limitDay && (user == null || owner[it.account] != user) }
             assertEquals(mine.size.toLong(), r.totalRequests)
             assertEquals(totalsOf(mine).clean, r.totalTokens)
             assertEquals(routing.sumOf { it.cost }, r.totalRoutingCost, 1e-6)
@@ -166,7 +166,7 @@ class UsageAggregationTest {
             assertEquals(totalsOf(todays).clean, r.todayTokens)
             assertEquals(todays.sumOf { it.cost }, r.todayCost, 1e-6)
             assertEquals(limits.filter { it.source == "routing" }.sumOf { it.cost }, r.todayRoutingCost, 1e-6)
-            assertEquals(limits.filter { it.source != "routing" }.sumOf { it.cost }, r.todayProxyCost, 1e-6)
+            assertEquals(limits.filter { it.source == "proxy" }.sumOf { it.cost }, r.todayProxyCost, 1e-6)
             assertEquals(mine.maxOf { it.ts }, r.lastActivity)
         }
     }

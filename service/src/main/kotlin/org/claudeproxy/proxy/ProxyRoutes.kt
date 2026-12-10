@@ -90,8 +90,8 @@ class ProxyEngine(
         // should always work if any account exists — no limit checks, ignore rate-limit.
         if (DatapathService.isFreePath(pathAndQuery)) {
             val account = pool.selectAny(userId, allowedGroups, personalFirst, allowGlobal)
-            if (account == null) { respondNoAccount(call, userId, allowedGroups); return }
-            forwarder.forward(call, account, pathAndQuery, bodyBytes, userId, tokenId, canRetry = false, allowedGroups = allowedGroups)
+            if (account == null) { respondNoAccount(call, userId, allowedGroups, allowGlobal); return }
+            forwarder.forward(call, account, pathAndQuery, bodyBytes, userId, tokenId, canRetry = false, allowedGroups = allowedGroups, allowGlobal = allowGlobal)
             return
         }
 
@@ -100,7 +100,7 @@ class ProxyEngine(
         // the user may still route through their own personal accounts (their own quota).
         val costLimit = UserRepo.dailyLimitOf(userId)
         // Only proxy-datapath spend counts toward the proxy daily limit; routing has its own limit.
-        val usedCost = if (costLimit != null) UsageRepo.userTotals(userId, UserRepo.startOfUtcDay(), globalOnly = true, source = "proxy").cost else 0.0
+        val usedCost = if (costLimit != null) UsageRepo.dailyPoolSpend(userId, "proxy") else 0.0
         val overLimit = costLimit != null && usedCost >= costLimit
 
         // Try accounts in order; every account except the last may retry to the next one.
@@ -116,14 +116,14 @@ class ProxyEngine(
                     ProxyError(ProxyErrorBody("rate_limit_error", "Daily spend limit reached ($%.4f/$%.4f); resets at 00:00 UTC. Add a personal account to keep working.".format(usedCost, costLimit ?: 0.0))),
                 )
             } else {
-                respondNoAccount(call, userId, allowedGroups)
+                respondNoAccount(call, userId, allowedGroups, allowGlobal)
             }
             return
         }
         for ((i, account) in order.withIndex()) {
             pool.markActive(account.id)
             val isLast = i == order.lastIndex
-            when (forwarder.forward(call, account, pathAndQuery, bodyBytes, userId, tokenId, canRetry = !isLast, allowedGroups = allowedGroups)) {
+            when (forwarder.forward(call, account, pathAndQuery, bodyBytes, userId, tokenId, canRetry = !isLast, allowedGroups = allowedGroups, allowGlobal = allowGlobal && !overLimit)) {
                 is ForwardResult.Served -> return
                 is ForwardResult.Retry -> log.info("Account {} unavailable, trying next", account.id)
             }
@@ -132,8 +132,8 @@ class ProxyEngine(
 
 
     /** No usable account at all (none enabled/healthy in scope, or all hard rate-limited). */
-    private suspend fun respondNoAccount(call: ApplicationCall, userId: Int, allowedGroups: Set<Int>?) {
-        val a = pool.availability(userId, allowedGroups)
+    private suspend fun respondNoAccount(call: ApplicationCall, userId: Int, allowedGroups: Set<Int>?, allowGlobal: Boolean) {
+        val a = pool.availability(userId, allowedGroups, allowGlobal)
         if (a.lostAccess > 0 && a.rateLimited == 0 && a.healthy == 0) {
             call.respond(
                 HttpStatusCode.fromValue(529),
@@ -141,7 +141,7 @@ class ProxyEngine(
             )
             return
         }
-        val reset = pool.earliestReset()
+        val reset = a.earliestReset
         val msg = when {
             a.enabledInScope == 0 -> "No account is available for this token"
             reset != null -> "All accounts are rate-limited; earliest reset at $reset"

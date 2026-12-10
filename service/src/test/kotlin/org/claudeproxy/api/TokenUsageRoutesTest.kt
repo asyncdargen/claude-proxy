@@ -170,6 +170,24 @@ class TokenUsageRoutesTest {
         assertEquals(1,body["available_accounts"]!!.jsonPrimitive.int)
         assertEquals("personal",body["accounts"]!!.jsonArray[0].jsonObject["scope"]!!.jsonPrimitive.content)
     }
+    @Test fun `an active loan shows shared quotas without private names and attribution`() = testApplication {
+        application { mount() }
+        assertEquals(org.claudeproxy.accounts.AccountWriteResult.UPDATED,
+            AccountRepo.setSharedUntil(bobOwn, bob, Instant.now().plusSeconds(3600)))
+        pool.reload()
+        suspend fun accounts() = Json.parseToJsonElement(
+            client.get("/gateway/v1/usage?attribution=full") { header("Authorization", "Bearer $token") }.bodyAsText(),
+        ).jsonObject["accounts"]!!.jsonArray.map { it.jsonObject }
+        val visible = accounts()
+        assertEquals(setOf("alice-private-name", "shared-private-name"),
+            visible.mapNotNull { it["name"]?.jsonPrimitive?.content }.toSet())
+        val lent = visible.single { it["name"] == null }
+        assertEquals("shared", lent["scope"]!!.jsonPrimitive.content)
+        assertTrue(lent["available"]!!.jsonPrimitive.boolean)
+        assertNull(lent["attribution"])
+        AccountRepo.setSharedUntil(bobOwn, bob, null)
+        assertEquals(2, accounts().size)
+    }
     @Test fun `unknown and expired readings are explicitly stale`() {
         val now=Instant.now()
         assertNull(tokenUsageWindow(null,now))
