@@ -19,7 +19,6 @@ import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.max
 import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.sum
-import org.jetbrains.exposed.sql.update
 import org.jetbrains.exposed.sql.deleteAll
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
@@ -173,7 +172,7 @@ object UsageRepo {
      */
     private fun aggregate(scope: Scope, vararg dims: Dim): Map<List<Any?>, UsageSums> {
         val out = HashMap<List<Any?>, UsageSums>()
-        val covered = covered(scope, UsageRollup.through())
+        val covered = covered(scope, UsageRollup.readThrough())
         if (covered != null) {
             val keys = dims.map { it.hourly }
             val requests = UsageHourly.requests.sum(); val input = UsageHourly.inputTokens.sum()
@@ -215,7 +214,7 @@ object UsageRepo {
         val out = HashMap<Pair<String, List<Any?>>, UsageSums>()
         val since = scope.since; val until = scope.until
         val covered = if (since != null && until != null && UsageRollup.wholeHours(zone, since, until)) {
-            covered(scope, UsageRollup.through())
+            covered(scope, UsageRollup.readThrough())
         } else null
         if (covered != null) {
             val keys = dims.map { it.hourly }
@@ -260,14 +259,14 @@ object UsageRepo {
      * [source], when set ("proxy" | "routing"), restricts to events from that datapath — the
      * per-datapath daily limits meter their own spend independently.
      */
-    fun userTotals(userId: Int, since: Instant? = null, globalOnly: Boolean = false, source: String? = null): Totals = transaction {
+    fun userTotals(userId: Int, since: Instant? = null, globalOnly: Boolean = false, source: String? = null): Totals = UsageRollup.read {
         val personal = if (globalOnly) personalAccountIds() else emptySet()
         aggregate(Scope(userId = userId, excludedAccounts = personal, source = source, since = since))[emptyList()]?.totals ?: Totals()
     }
 
     /** Per-account totals for a specific set of accounts (used by the personal "My Accounts" view). */
-    fun totalsForAccounts(ids: Set<Int>): Map<Int, Totals> = transaction {
-        if (ids.isEmpty()) return@transaction emptyMap()
+    fun totalsForAccounts(ids: Set<Int>): Map<Int, Totals> = UsageRollup.read {
+        if (ids.isEmpty()) return@read emptyMap()
         aggregate(Scope(accounts = ids), Dim.ACCOUNT).entries.associate { (key, sums) -> key[0] as Int to sums.totals }
     }
 
@@ -280,12 +279,12 @@ object UsageRepo {
      * Per-model breakdown for a single user; [since] limits to events at/after that instant,
      * [source] ("proxy" | "routing") restricts to one datapath.
      */
-    fun userPerModel(userId: Int, since: Instant? = null, source: String? = null): List<ModelUsageDto> = transaction {
+    fun userPerModel(userId: Int, since: Instant? = null, source: String? = null): List<ModelUsageDto> = UsageRollup.read {
         perModelOf(Scope(userId = userId, source = source, since = since))
     }
 
     /** Pool-wide per-model breakdown (excludes personal accounts); [since] limits the window. */
-    fun perModel(since: Instant? = null): List<ModelUsageDto> = transaction {
+    fun perModel(since: Instant? = null): List<ModelUsageDto> = UsageRollup.read {
         perModelOf(Scope(excludedAccounts = personalAccountIds(), since = since))
     }
 
@@ -296,11 +295,11 @@ object UsageRepo {
         q.orderBy(UsageEvents.ts, SortOrder.DESC).limit(limit).map { it.toEventDto(names) }
     }
 
-    fun totalsPerAccount(): Map<Int, Totals> = transaction {
+    fun totalsPerAccount(): Map<Int, Totals> = UsageRollup.read {
         aggregate(Scope(excludedAccounts = personalAccountIds()), Dim.ACCOUNT).entries.associate { (key, sums) -> key[0] as Int to sums.totals }
     }
 
-    fun poolTotals(): Totals = transaction {
+    fun poolTotals(): Totals = UsageRollup.read {
         aggregate(Scope(excludedAccounts = personalAccountIds()))[emptyList()]?.totals ?: Totals()
     }
 
@@ -308,7 +307,7 @@ object UsageRepo {
      * Daily (account, day) buckets in [start, end), bucketed by date in [zone]. Excludes personal
      * accounts. [zone] is the viewer's local timezone, so a "day" matches what they see on a clock.
      */
-    fun dailyBuckets(start: Instant, end: Instant, zone: ZoneId = ZoneOffset.UTC): List<DailyBucketDto> = transaction {
+    fun dailyBuckets(start: Instant, end: Instant, zone: ZoneId = ZoneOffset.UTC): List<DailyBucketDto> = UsageRollup.read {
         daily(Scope(excludedAccounts = personalAccountIds(), since = start, until = end), zone, Dim.ACCOUNT)
             .map { (key, sums) -> DailyBucketDto(key.second[0] as Int, key.first, sums.cost, sums.requests, sums.totals.clean) }
     }
@@ -316,7 +315,7 @@ object UsageRepo {
     /** Daily (account, day) buckets for one user's own usage in [start, end), across ALL accounts (incl. personal). */
     fun dailyBucketsForUser(
         userId: Int, start: Instant, end: Instant, source: String? = null, zone: ZoneId = ZoneOffset.UTC,
-    ): List<DailyBucketDto> = transaction {
+    ): List<DailyBucketDto> = UsageRollup.read {
         daily(Scope(userId = userId, source = source, since = start, until = end), zone, Dim.ACCOUNT)
             .map { (key, sums) -> DailyBucketDto(key.second[0] as Int, key.first, sums.cost, sums.requests, sums.totals.clean) }
     }
@@ -324,7 +323,7 @@ object UsageRepo {
     /** Daily (account, model, day) token buckets for one user's own usage in [start, end), across ALL accounts (incl. personal). */
     fun tokenBucketsForUser(
         userId: Int, start: Instant, end: Instant, source: String? = null, zone: ZoneId = ZoneOffset.UTC,
-    ): List<TokenBucketDto> = transaction {
+    ): List<TokenBucketDto> = UsageRollup.read {
         daily(Scope(userId = userId, source = source, since = start, until = end), zone, Dim.ACCOUNT, Dim.MODEL)
             .map { (key, s) -> TokenBucketDto(key.second[0] as Int, key.second[1] as String?, key.first, s.input, s.output, s.cacheRead, s.cacheWrite) }
     }
@@ -336,18 +335,18 @@ object UsageRepo {
      */
     fun tokenDailyBucketsForUser(
         userId: Int, source: String, start: Instant, end: Instant, zone: ZoneId = ZoneOffset.UTC,
-    ): List<TokenIdDailyBucketDto> = transaction {
+    ): List<TokenIdDailyBucketDto> = UsageRollup.read {
         daily(Scope(userId = userId, source = source, since = start, until = end), zone, Dim.TOKEN)
             .map { (key, sums) -> TokenIdDailyBucketDto(key.second[0] as Int?, key.first, sums.cost, sums.requests, sums.totals.clean) }
     }
 
     /** All-time totals per inbound token for one user's usage on one datapath ("proxy" | "routing"). */
-    fun totalsPerTokenForUser(userId: Int, source: String): Map<Int?, Totals> = transaction {
+    fun totalsPerTokenForUser(userId: Int, source: String): Map<Int?, Totals> = UsageRollup.read {
         aggregate(Scope(userId = userId, source = source), Dim.TOKEN).entries.associate { (key, sums) -> key[0] as Int? to sums.totals }
     }
 
     /** Daily (account, model, day) token buckets in [start, end), bucketed by date in [zone], kinds kept apart. Excludes personal accounts. */
-    fun tokenBuckets(start: Instant, end: Instant, zone: ZoneId = ZoneOffset.UTC): List<TokenBucketDto> = transaction {
+    fun tokenBuckets(start: Instant, end: Instant, zone: ZoneId = ZoneOffset.UTC): List<TokenBucketDto> = UsageRollup.read {
         daily(Scope(excludedAccounts = personalAccountIds(), since = start, until = end), zone, Dim.ACCOUNT, Dim.MODEL)
             .map { (key, s) -> TokenBucketDto(key.second[0] as Int, key.second[1] as String?, key.first, s.input, s.output, s.cacheRead, s.cacheWrite) }
     }
@@ -378,7 +377,7 @@ object UsageRepo {
      * [startOfDay] bounds the viewer-day display counters; [startOfLimitDay] (UTC) bounds the
      * per-datapath costs the limits are read against — see [UserOverviewRow].
      */
-    fun overviewByUser(startOfDay: Instant, startOfLimitDay: Instant = startOfDay): List<UserOverviewRow> = transaction {
+    fun overviewByUser(startOfDay: Instant, startOfLimitDay: Instant = startOfDay): List<UserOverviewRow> = UsageRollup.read {
         val acc = HashMap<Int?, UserOverviewRow>()
         fun of(key: List<Any?>) = (key[0] as Int?).let { id -> acc.getOrPut(id) { UserOverviewRow(id) } }
         aggregate(Scope(), Dim.USER, Dim.SOURCE).forEach { (key, sums) ->
@@ -399,25 +398,8 @@ object UsageRepo {
         acc.values.toList()
     }
 
-    fun clearAll(): Int = UsageRollup.exclusive {
-        transaction {
-            UsageHourly.deleteAll()
-            UsageEvents.deleteAll()
-        }
-    }
-
-    fun clearUser(userId: Int): Int = UsageRollup.exclusive {
-        transaction {
-            UsageHourly.deleteWhere { UsageHourly.userId eq userId }
-            UsageEvents.deleteWhere { UsageEvents.userId eq userId }
-        }
-    }
-
-    /** A deleted user's history is kept, unattributed: the events and their hourly sums alike. */
-    fun detachUser(userId: Int) {
-        UsageEvents.update({ UsageEvents.userId eq userId }) { it[UsageEvents.userId] = null }
-        UsageHourly.update({ UsageHourly.userId eq userId }) { it[UsageHourly.userId] = null }
-    }
+    fun clearAll(): Int = transaction { UsageEvents.deleteAll() }
+    fun clearUser(userId: Int): Int = transaction { UsageEvents.deleteWhere { UsageEvents.userId eq userId } }
 
     fun recent(limit: Int = 200): List<UsageEventDto> = transaction {
         val names = accountNames()
@@ -427,7 +409,7 @@ object UsageRepo {
         q.orderBy(UsageEvents.ts, SortOrder.DESC).limit(limit).map { it.toEventDto(names) }
     }
 
-    fun summarySince(since: Instant): List<UsageSummaryDto> = transaction {
+    fun summarySince(since: Instant): List<UsageSummaryDto> = UsageRollup.read {
         val names = accountNames()
         aggregate(Scope(excludedAccounts = personalAccountIds(), since = since), Dim.ACCOUNT)
             .map { (key, t) ->

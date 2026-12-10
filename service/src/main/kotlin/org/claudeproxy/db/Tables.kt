@@ -299,7 +299,9 @@ object UsageEvents : Table("usage_events") {
  */
 object UsageHourly : Table("usage_hourly") {
     val hour = timestamp("hour")
-    val accountId = integer("account_id").references(Accounts.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    // Account deletion invalidates these rows through the canonical UsageEvents cascade.
+    // Avoid locking Accounts after locking the watermark, which would invert that order.
+    val accountId = integer("account_id")
     val userId = integer("user_id").nullable()
     val model = varchar("model", 128).nullable()
     val sourceCol = varchar("source", 16)

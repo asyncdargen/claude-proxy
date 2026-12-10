@@ -273,6 +273,62 @@ class UsageAggregationTest {
         checkAll()
     }
 
+    @Test fun `an older service history reset is visible immediately and after rollup`() {
+        UsageRollup.rollUp(now)
+
+        // The pre-rollup UsageRepo.clearAll() only deletes the source rows.
+        transaction { exec("DELETE FROM usage_events") }
+
+        assertEquals(0L, UsageRepo.poolTotals().requests)
+        assertEquals(emptyList(), UsageRepo.dailyBuckets(start, end))
+        UsageRollup.rollUp(now.plus(Duration.ofHours(3)))
+        assertEquals(0L, UsageRepo.poolTotals().requests)
+        assertEquals(emptyList(), hourlyRows())
+    }
+
+    @Test fun `an older service clearing one user leaves other users in the rollup`() {
+        UsageRollup.rollUp(now)
+
+        // The pre-rollup UsageRepo.clearUser() only deletes that user's source rows.
+        transaction { exec("DELETE FROM usage_events WHERE user_id = $bob") }
+        events.removeAll { it.user == bob }
+
+        checkAll()
+        UsageRollup.rollUp(now.plus(Duration.ofHours(3)))
+        checkAll()
+    }
+
+    @Test fun `an older service detaching usage moves it to the unattributed group`() {
+        UsageRollup.rollUp(now)
+
+        // The pre-rollup UserRepo.delete() nulls user_id directly in the source table.
+        transaction { exec("UPDATE usage_events SET user_id = NULL WHERE user_id = $alice") }
+
+        val unattributed = events.filter { it.user == null || it.user == alice }
+        fun check() {
+            assertEquals(0L, UsageRepo.userTotals(alice).requests)
+            val row = UsageRepo.overviewByUser(today).single { it.userId == null }
+            assertEquals(unattributed.size.toLong(), row.totalRequests)
+            assertEquals(unattributed.sumOf { it.cost }, row.totalCost, 1e-6)
+        }
+        check()
+        UsageRollup.rollUp(now.plus(Duration.ofHours(3)))
+        check()
+    }
+
+    @Test fun `an account deletion cascades from usage events into rollup invalidation`() {
+        UsageRollup.rollUp(now)
+        val account = owner.entries.first { it.value == null }.key
+
+        assertTrue(AccountRepo.delete(account))
+        events.removeAll { it.account == account }
+        owner.remove(account)
+
+        checkAll()
+        UsageRollup.rollUp(now.plus(Duration.ofHours(3)))
+        checkAll()
+    }
+
     @Test fun `usage events are indexed by user for the daily limit check`() {
         val indexes = transaction {
             val names = mutableListOf<String>()
