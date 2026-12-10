@@ -13,31 +13,39 @@ const SSO_ERRORS: Record<string, string> = {
   unavailable: 'The identity provider is unreachable. Try again later.',
 };
 
-export function Login({ onLogin }: { onLogin: (u: UserDto) => void }) {
+export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; autoSso: boolean }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<OidcPublicConfig | null>(null);
 
+  const [ssoError] = useState(() => new URLSearchParams(window.location.search).get('sso_error'));
+
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('sso_error');
-    api.oidcConfig().then((c) => {
-      // Expired SSO session: sign in again without the click (see ssoAuto.ts).
-      if (c.startUrl && claimAutoSso({ ssoEnabled: c.enabled, hasError: !!code })) {
-        navigation.start(c.startUrl);
-        return;
-      }
-      setSso(c);
-    }).catch(() => setSso({ enabled: false, passwordLogin: true }));
-    if (code) {
-      setErr(SSO_ERRORS[code] ?? 'SSO sign-in failed.');
+    const controller = new AbortController();
+    const { signal } = controller;
+    if (ssoError !== null) {
+      forgetSso();
+      setErr(Object.prototype.hasOwnProperty.call(SSO_ERRORS, ssoError)
+        ? SSO_ERRORS[ssoError] : 'SSO sign-in failed.');
+      const params = new URLSearchParams(window.location.search);
       params.delete('sso_error');
       const rest = params.toString();
-      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash);
     }
-  }, []);
+    api.oidcConfig(signal).then(async (config) => {
+      const start = autoSso && config.startUrl && await claimAutoSso({
+        ssoEnabled: config.enabled, hasError: ssoError !== null, signal,
+      });
+      if (signal.aborted) return;
+      if (start && config.startUrl) navigation.start(config.startUrl);
+      else setSso(config);
+    }).catch(() => {
+      if (!signal.aborted) setSso({ enabled: false, passwordLogin: true });
+    });
+    return () => controller.abort();
+  }, [autoSso, ssoError]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

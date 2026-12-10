@@ -1,39 +1,41 @@
-// Automatic SSO re-login.
-//
-// An SSO panel session lasts OIDC_SESSION_TTL_HOURS (12 h by default) and is never extended.
-// When it ends the IdP session is usually still alive, so the SSO round-trip completes without
-// a password — the user only had to click the button. To skip that click, the login screen starts SSO by
-// itself when this browser last signed in via SSO.
-//
-// - The mark is set when the SSO button is clicked and cleared on explicit logout and on password
-//   login: after "Log out" the user sees the login screen instead of an instant re-login.
-// - No auto-start while an `sso_error` is in the URL: the error has to be shown.
-// - Loop guard: at most one automatic start per minute per tab (sessionStorage). If the IdP
-//   cannot finish silently, the ordinary button is still there.
-// Session lifetime and server-side checks are unchanged.
-
+// Record only whether this browser chose SSO and when it last retried automatically.
+// Tabs share the same OIDC transaction cookie, so they also share the retry cooldown.
 const MARK_KEY = 'cp-sso-auto';
 const GUARD_KEY = 'cp-sso-auto-at';
 export const AUTO_SSO_GUARD_MS = 60_000;
 
 export function rememberSso(): void {
-  try { localStorage.setItem(MARK_KEY, '1'); } catch { /* no storage: just no auto-login */ }
+  try { localStorage.setItem(MARK_KEY, '1'); } catch { /* storage disabled */ }
 }
 
 export function forgetSso(): void {
-  try { localStorage.removeItem(MARK_KEY); } catch { /* see above */ }
+  try {
+    localStorage.removeItem(MARK_KEY);
+    localStorage.removeItem(GUARD_KEY);
+  } catch { /* storage disabled */ }
 }
 
-/** True when the login screen may start SSO automatically; records the attempt time. */
-export function claimAutoSso(opts: { ssoEnabled: boolean; hasError: boolean; now?: number }): boolean {
+/** Claim one attempt across tabs where the browser supports Web Locks. */
+export async function claimAutoSso(opts: {
+  ssoEnabled: boolean;
+  hasError: boolean;
+  now?: number;
+  signal?: AbortSignal;
+}): Promise<boolean> {
   if (!opts.ssoEnabled || opts.hasError) return false;
-  const now = opts.now ?? Date.now();
-  try {
-    if (localStorage.getItem(MARK_KEY) !== '1') return false;
-    const last = Number(sessionStorage.getItem(GUARD_KEY) || 0);
+
+  function claim(): boolean {
+    if (opts.signal?.aborted || localStorage.getItem(MARK_KEY) !== '1') return false;
+    const now = opts.now ?? Date.now();
+    const last = Number(localStorage.getItem(GUARD_KEY) || 0);
     if (now - last < AUTO_SSO_GUARD_MS) return false;
-    sessionStorage.setItem(GUARD_KEY, String(now));
+    localStorage.setItem(GUARD_KEY, String(now));
     return true;
+  }
+
+  try {
+    if (navigator.locks) return await navigator.locks.request(GUARD_KEY, { signal: opts.signal }, claim);
+    return claim();
   } catch {
     return false;
   }
