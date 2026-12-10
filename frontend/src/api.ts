@@ -1,3 +1,4 @@
+import { SESSION_EXPIRED_EVENT } from './ssoAuto';
 // Thin fetch wrapper for the management API. Cookies carry the session.
 
 export interface UserDto {
@@ -421,6 +422,7 @@ export async function uploadAttachment(file: File): Promise<ChatAttachmentDto> {
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  notifySessionGone(res.status, data);
   if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
   return data as ChatAttachmentDto;
 }
@@ -446,6 +448,15 @@ export function localTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }
 
+/**
+ * The session ended (expired, revoked, user disabled): let the shell drop to the login screen.
+ * Only the server's "Not authenticated" (requireUser, /auth/me) — a wrong password on login or on
+ * the profile form is a 401 too and must not end the session.
+ */
+function notifySessionGone(status: number, data: any): void {
+  if (status === 401 && data?.message === 'Not authenticated') window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
+
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // X-Requested-With: the server's CSRF guard on body-less state changes (offboard, unlink)
   // requires it; a cross-site page cannot send it without a CORS preflight the server refuses.
@@ -460,6 +471,7 @@ async function req<T>(method: string, path: string, body?: unknown, signal?: Abo
   });
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  notifySessionGone(res.status, data);
   if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
   return data as T;
 }

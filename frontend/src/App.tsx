@@ -14,6 +14,7 @@ import { ModelPricing } from './pages/ModelPricing';
 import { Stats } from './pages/Stats';
 import { MyStats } from './pages/MyStats';
 import { UserStats } from './pages/UserStats';
+import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 
 interface NavDef {
   path: string;
@@ -46,6 +47,13 @@ function firstAllowedPath(u: UserDto): string {
 export function App() {
   const [user, setUser] = useState<UserDto | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // An API call found the session gone: show the login screen (which may re-start SSO itself).
+  useEffect(() => {
+    const onExpired = () => setUser(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   useEffect(() => {
     api.me().then((u) => {
@@ -108,6 +116,8 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
   }
 
   async function logout() {
+    // Explicit logout: the login screen must not bounce straight back into SSO.
+    forgetSso();
     await api.logout().catch(() => {});
     setUser(null);
   }
