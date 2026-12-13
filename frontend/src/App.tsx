@@ -14,6 +14,7 @@ import { ModelPricing } from './pages/ModelPricing';
 import { Stats } from './pages/Stats';
 import { MyStats } from './pages/MyStats';
 import { UserStats } from './pages/UserStats';
+import { Settings } from './pages/Settings';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 
 interface NavDef {
@@ -34,6 +35,7 @@ const NAV: NavDef[] = [
   { path: '/routing', label: 'API Routing', icon: 'routing', perm: 'ROUTING_USE' },
   { path: '/pricing', label: 'Models & Pricing', icon: 'pricing', perm: 'ADMIN' },
   { path: '/users', label: 'Users & Roles', icon: 'users', perm: 'USERS_MANAGE' },
+  { path: '/settings', label: 'Settings', icon: 'settings', perm: 'ADMIN' },
 ];
 
 const navAllowed = (u: UserDto, n: NavDef) =>
@@ -209,6 +211,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
             <Route path="/pricing" element={<RequirePerm user={user} perm="ADMIN"><ModelPricing /></RequirePerm>} />
             <Route path="/user-stats/:id" element={<RequirePerm user={user} perm="USERS_MANAGE"><UserStats /></RequirePerm>} />
             <Route path="/users" element={<RequirePerm user={user} perm="USERS_MANAGE"><Users isAdmin={has(user, 'ADMIN')} meId={user.id} /></RequirePerm>} />
+            <Route path="/settings" element={<RequirePerm user={user} perm="ADMIN"><Settings /></RequirePerm>} />
             <Route path="*" element={<Navigate to={landing} replace />} />
           </Routes>
         </div>

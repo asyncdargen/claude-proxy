@@ -1,11 +1,11 @@
 package org.claudeproxy.catalog
 
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.readRawBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -15,11 +15,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import org.claudeproxy.accounts.AccountPool
+import org.claudeproxy.accounts.AccountSecret
 import org.claudeproxy.accounts.UpstreamAuth
+import org.claudeproxy.config.RuntimeSettings
 import org.claudeproxy.db.ModelOverrides
 import org.claudeproxy.db.ModelsLive
-import org.claudeproxy.envOrProp
 import org.claudeproxy.model.AccountHealth
+import org.claudeproxy.model.AccountType
+import org.claudeproxy.model.ApiAuthStyle
+import org.claudeproxy.proxy.ClaudeCodeClient
 import org.claudeproxy.proxy.Http
 import org.claudeproxy.repo.ModelPriceRepo
 import org.claudeproxy.repo.SettingsRepo
@@ -177,16 +181,24 @@ object ModelCatalog {
 
     private fun invalidate() { cache = null }
 
+    /**
+     * The background listing. ENABLE_MODELS_REFRESH=false parks it (the stored list stays, and
+     * the admin "Refresh from Anthropic" button still calls [refresh] directly); both it and
+     * MODELS_REFRESH_HOURS are re-read every pass, so the Settings page applies them live.
+     */
     fun start(scope: CoroutineScope, pool: AccountPool, upstreamBaseUrl: String) {
-        val every = (envOrProp("MODELS_REFRESH_HOURS")?.toDoubleOrNull() ?: 6.0).coerceAtLeast(0.25)
         scope.launch {
             delay(15_000)
-            while (isActive) {
-                refresh(pool, upstreamBaseUrl)
-                delay((every * 3_600_000).toLong())
-            }
+            refreshLoop { refresh(pool, upstreamBaseUrl) }
         }
     }
+
+    internal suspend fun refreshLoop(now: () -> java.time.Instant = java.time.Instant::now, refresh: suspend () -> Unit) =
+        RuntimeSettings.periodic(
+            enabled = { RuntimeSettings.bool(RuntimeSettings.ENABLE_MODELS_REFRESH) },
+            interval = { RuntimeSettings.hours(RuntimeSettings.MODELS_REFRESH_HOURS) },
+            now = now,
+        ) { refresh() }
 
     /**
      * Re-read Anthropic's listing. An empty or failed fetch keeps the stored list — a transient
@@ -234,8 +246,7 @@ object ModelCatalog {
             val page = Http.clientFor(account).prepareGet(
                 "$upstreamBaseUrl/v1/models?limit=1000" + (after?.let { "&after_id=$it" } ?: ""),
             ) {
-                header("anthropic-version", "2023-06-01")
-                UpstreamAuth.apply(this, account)
+                listingHeaders(this, account.id, account.type, account.secret, account.apiAuthStyle)
             }.execute { response ->
                 check(response.status.value in 200..299) { "HTTP ${response.status.value} from /v1/models" }
                 json.parseToJsonElement(response.readRawBytes().decodeToString()) as? JsonObject
@@ -247,6 +258,26 @@ object ModelCatalog {
             if (!more || after == null || items.isEmpty()) return out
         }
         return out
+    }
+
+    /**
+     * Headers of one `/v1/models` page. A subscription token presents the same Claude Code client
+     * identity as every other request the service makes itself (chat, limit probe) — a bare
+     * listing call would be the one request from that account that doesn't look like the CLI.
+     * A GET has no body, so no `metadata.user_id`. API keys keep the plain key-holder request.
+     */
+    internal fun listingHeaders(
+        builder: HttpRequestBuilder,
+        accountId: Int,
+        type: AccountType,
+        secret: AccountSecret,
+        apiAuthStyle: ApiAuthStyle = ApiAuthStyle.X_API_KEY,
+    ) {
+        builder.header("anthropic-version", "2023-06-01")
+        if (type != AccountType.API_KEY) {
+            ClaudeCodeClient.applyHeaders(builder, ClaudeCodeClient.dailySession("models", accountId))
+        }
+        UpstreamAuth.apply(builder, type, secret, apiAuthStyle)
     }
 
     internal fun parseListing(page: JsonObject): List<Listed> =

@@ -46,6 +46,7 @@ object Db {
         }
         val ds = HikariDataSource(hikari)
         database = Database.connect(ds)
+        org.claudeproxy.repo.SettingsRepo.invalidate()
 
         transaction(database) {
             SchemaUtils.createMissingTablesAndColumns(*ALL_TABLES)

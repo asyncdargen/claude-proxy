@@ -4,7 +4,6 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.readRawBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -13,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import org.claudeproxy.envOrProp
+import org.claudeproxy.config.RuntimeSettings
 import org.claudeproxy.proxy.Http
 import org.claudeproxy.repo.ModelPriceDto
 import org.claudeproxy.repo.ModelPriceRepo
@@ -49,8 +48,10 @@ object PriceSync {
     /** Fewer rows than this means the file changed shape, not that Anthropic retired its models. */
     private const val MIN_ROWS = 3
 
-    val url: String? get() = (envOrProp("PRICING_SYNC_URL") ?: DEFAULT_URL)
-        .takeUnless { it.equals("off", true) || it.equals("false", true) || it.equals("none", true) }
+    /** The list to sync from; null = disabled (ENABLE_PRICING_SYNC=false, or the legacy PRICING_SYNC_URL=off). */
+    val url: String? get() = RuntimeSettings.string(RuntimeSettings.PRICING_SYNC_URL)
+        .takeIf { RuntimeSettings.bool(RuntimeSettings.ENABLE_PRICING_SYNC) }
+        ?.takeUnless { it.equals("off", true) || it.equals("false", true) || it.equals("none", true) }
 
     @Serializable
     data class Status(val enabled: Boolean, val url: String?, val at: String?, val result: String?)
@@ -58,17 +59,13 @@ object PriceSync {
     fun status() = Status(url != null, url, SettingsRepo.get(KEY_AT), SettingsRepo.get(KEY_RESULT))
 
     fun start(scope: CoroutineScope) {
-        if (url == null) {
-            log.info("price sync disabled (PRICING_SYNC_URL=off)")
-            return
-        }
-        val every = (envOrProp("PRICING_SYNC_HOURS")?.toDoubleOrNull() ?: 24.0).coerceAtLeast(0.25)
+        if (url == null) log.info("price sync disabled for now (ENABLE_PRICING_SYNC / PRICING_SYNC_URL); it starts when re-enabled")
         scope.launch {
             delay(10_000)
-            while (isActive) {
-                syncNow()
-                delay((every * 3_600_000).toLong())
-            }
+            RuntimeSettings.periodic(
+                enabled = { url != null },
+                interval = { RuntimeSettings.hours(RuntimeSettings.PRICING_SYNC_HOURS) },
+            ) { syncNow() }
         }
     }
 

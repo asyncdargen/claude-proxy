@@ -97,7 +97,7 @@ export function ModelPricing() {
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <h2 style={{ margin: 0 }}>Pricing</h2>
           <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {sync && (sync.enabled ? <>Last sync: <SyncLine at={sync.at} result={sync.result} /></> : <span className="hint">Auto-sync is off (PRICING_SYNC_URL=off)</span>)}
+            {sync && (sync.enabled ? <>Last sync: <SyncLine at={sync.at} result={sync.result} /></> : <span className="hint">Auto-sync is off (see Settings → Pricing sync)</span>)}
             {sync?.enabled && <button className="sm" onClick={syncNow} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>}
           </div>
         </div>

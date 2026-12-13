@@ -1020,3 +1020,17 @@ details.form-advanced > summary { cursor: pointer; color: var(--muted); font-siz
 .list-search:focus-within { border-color: var(--accent); }
 .pager { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 0; }
 .list-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* ---------------------------------------------------------------- runtime settings */
+.rs-list { display: flex; flex-direction: column; gap: 10px; }
+.rs-field { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--panel-2); }
+.rs-field.dirty { border-color: var(--accent); }
+.rs-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rs-head .grow { flex: 1; }
+.rs-key { font-weight: 600; font-size: 13px; }
+.rs-desc { margin: 6px 0 10px; }
+.rs-control { display: flex; align-items: center; gap: 8px; }
+.rs-num { width: 140px; }
+.rs-text { width: 100%; max-width: 560px; }
+.rs-meta { margin-top: 8px; font-size: 12px; }
+.rs-note { margin: 0 0 10px; }
