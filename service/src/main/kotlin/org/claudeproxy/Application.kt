@@ -196,9 +196,12 @@ private fun startAttachmentPruner() = GlobalScope.launch {
 }
 
 private fun startSessionMapPruner() = GlobalScope.launch {
-    val ttl = java.time.Duration.ofDays(envOrProp("SESSION_MAP_TTL_DAYS")?.toLongOrNull() ?: 30L)
     while (isActive) {
         runCatching {
+            // Re-read each pass: the TTL is a runtime setting.
+            val ttl = java.time.Duration.ofDays(
+                org.claudeproxy.config.RuntimeSettings.long(org.claudeproxy.config.RuntimeSettings.SESSION_MAP_TTL_DAYS),
+            )
             val n = org.claudeproxy.repo.SessionMapRepo.pruneOlderThan(java.time.Instant.now().minus(ttl))
             if (n > 0) log.info("Pruned {} session-map rows older than {} days", n, ttl.toDays())
         }.onFailure { log.warn("session-map prune failed: {}", it.message) }

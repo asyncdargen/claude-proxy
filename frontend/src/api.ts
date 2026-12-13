@@ -815,3 +815,27 @@ export function fmtReset(iso: string | null): string {
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
 }
+
+/* ---------------------------------------------------------------- runtime settings (admin)
+   Operational knobs the service reads live: admin override > env var > default. */
+export interface RuntimeSettingDto {
+  key: string;
+  section: string;
+  type: 'bool' | 'int' | 'double' | 'string';
+  description: string;
+  default: string;
+  envValue: string | null;
+  override: string | null;
+  effective: string;
+  source: 'override' | 'env' | 'default';
+  min: number | null;
+  max: number | null;
+  choices: string[] | null;
+}
+
+export const runtimeSettingsApi = {
+  list: () => req<RuntimeSettingDto[]>('GET', '/api/settings/runtime'),
+  set: (key: string, value: string | number | boolean) =>
+    req<RuntimeSettingDto>('PUT', `/api/settings/runtime/${encodeURIComponent(key)}`, { value }),
+  reset: (key: string) => req<RuntimeSettingDto>('DELETE', `/api/settings/runtime/${encodeURIComponent(key)}`),
+};

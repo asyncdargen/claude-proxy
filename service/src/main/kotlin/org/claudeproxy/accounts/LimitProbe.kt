@@ -36,7 +36,7 @@ class LimitProbe(
     private val log = LoggerFactory.getLogger("LimitProbe")
 
     private val probePath: String get() = envOrProp("LIMIT_PROBE_PATH") ?: "/v1/messages"
-    private val probeModel: String get() = envOrProp("LIMIT_PROBE_MODEL") ?: "claude-haiku-4-5-20251001"
+    private val probeModel: String get() = org.claudeproxy.config.RuntimeSettings.string(org.claudeproxy.config.RuntimeSettings.LIMIT_PROBE_MODEL)
     private val systemPrompt = "You are Claude Code, Anthropic's official CLI for Claude."
 
     /** Stable per-account probe session id (probes have no client origin session). */

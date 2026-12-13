@@ -45,10 +45,10 @@ enum class SelectionStrategy {
             entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: PRIORITY
 
         /**
-         * `SELECTION_STRATEGY` first, then the `settings` row, then [PRIORITY]. Env first because
-         * that is how every other knob in this service is configured ([LimitProbe]'s three, and
-         * `ENABLE_LIMIT_PROBE`) and because it needs no admin route to exist before a deploy can
-         * use it.
+         * The admin override from the Settings page (`RuntimeSettings`) first, then
+         * `SELECTION_STRATEGY`, then the legacy `selection_strategy` settings row, then [PRIORITY].
+         * The legacy row predates the runtime settings and stays honoured below the env var, where
+         * it always sat.
          *
          * Memoised: this is read on the request path, inside [AccountPool]'s mutex, and
          * [SettingsRepo.get] opens a transaction the first time it is called.
@@ -56,7 +56,11 @@ enum class SelectionStrategy {
         fun current(): SelectionStrategy =
             resolved ?: synchronized(this) {
                 resolved ?: run {
-                    val value = fromSetting(org.claudeproxy.envOrProp(ENV_KEY) ?: SettingsRepo.get(SETTING_KEY))
+                    val value = fromSetting(
+                        org.claudeproxy.config.RuntimeSettings.override(org.claudeproxy.config.RuntimeSettings.SELECTION_STRATEGY)
+                            ?: org.claudeproxy.envOrProp(ENV_KEY)
+                            ?: runCatching { SettingsRepo.get(SETTING_KEY) }.getOrNull(),
+                    )
                     resolved = value
                     value
                 }

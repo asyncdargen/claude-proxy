@@ -248,7 +248,17 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   It feeds the routing gateways' `/v1/models` (Go polls `GET /internal/models` every 5 min,
   `internal/models.Fallback` until then; OpenAI "opus"/"haiku" aliases map to the newest listed
   one) and the chat picker. Admin UI: "Models & Pricing" (`/pricing`). Both background jobs start
-  in `main()`, not `module()`, so tests of `module()` never reach the network.
+  in `main()`, not `module()`, so tests of `module()` never reach the network. The listing call
+  presents the Claude Code client identity (`ClaudeCodeClient.applyHeaders`) for OAuth accounts;
+  `ENABLE_MODELS_REFRESH=false` parks the background loop (manual refresh still works).
+- **Runtime settings** (`config/RuntimeSettings`, `/api/settings/runtime`, admin page `/settings`,
+  `Permission.ADMIN`): operational knobs — limit probe (enable/interval/retry/model), model refresh
+  (enable/hours), price sync (enable/url/hours), `SELECTION_STRATEGY`, `CLAUDE_CODE_USER_AGENT`,
+  `SESSION_MAP_TTL_DAYS`. Effective value = admin override (`settings` row `runtime:<KEY>`) > env
+  var (same name) > default; overrides are validated strictly (400), env values leniently (clamped,
+  garbage → default). Read on every use: loops re-read their interval each pass and park on
+  `RuntimeSettings.awaitChange()` while disabled, so a change applies without a restart. Never put
+  secrets, DB/bind/OIDC config here. The legacy `selection_strategy` row still applies below the env var.
 - **Response-side model attribution:** the gateway prices what the *response* says answered
   (`message_start.message.model`), falling back to the request's model. Server-side refusal
   fallback can hand the turn to a different model mid-call, and paying the requested model's rate

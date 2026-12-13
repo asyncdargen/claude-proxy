@@ -103,6 +103,7 @@ fun Route.adminRoutes(
         statsRoutes(pool)
         windowAttributionRoutes()
         chatRoutes(pool, chatEngine, datapath, upstreamBaseUrl)
+        runtimeSettingsRoutes(setOfNotNull(publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host }.getOrNull() }))
     }
 }
 

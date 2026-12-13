@@ -2,10 +2,9 @@ package org.claudeproxy.accounts
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.claudeproxy.envOrProp
+import org.claudeproxy.config.RuntimeSettings
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
@@ -28,27 +27,31 @@ class LimitScheduler(
     private val probe: LimitProbe,
 ) {
     private val log = LoggerFactory.getLogger("LimitScheduler")
-    private val enabled: Boolean get() = envOrProp("ENABLE_LIMIT_PROBE")?.lowercase() != "false"
-    private val baselineInterval: Duration = Duration.ofSeconds(
-        envOrProp("LIMIT_PROBE_INTERVAL_SECONDS")?.toLongOrNull() ?: 1800L,
-    )
+    private val enabled: Boolean get() = RuntimeSettings.bool(RuntimeSettings.ENABLE_LIMIT_PROBE)
+    // Getters, not vals: the Settings page changes these while the loop runs.
+    private val baselineInterval: Duration
+        get() = Duration.ofSeconds(RuntimeSettings.long(RuntimeSettings.LIMIT_PROBE_INTERVAL_SECONDS))
     private val tickMs = 60_000L
     /** First retry after a failure; doubles up to [baselineInterval]. */
-    private val retryInterval: Duration = Duration.ofSeconds(
-        envOrProp("LIMIT_PROBE_RETRY_SECONDS")?.toLongOrNull() ?: 60L,
-    )
+    private val retryInterval: Duration
+        get() = Duration.ofSeconds(RuntimeSettings.long(RuntimeSettings.LIMIT_PROBE_RETRY_SECONDS))
 
     private val lastProbe = HashMap<Int, Instant>()
     private val consecutiveFailures = HashMap<Int, Int>()
 
     fun start(scope: CoroutineScope): Job = scope.launch {
-        if (!enabled) {
-            log.info("Active limit probing disabled (ENABLE_LIMIT_PROBE=false)")
-            return@launch
-        }
+        var announced = false
         while (isActive) {
+            if (!enabled) {
+                if (!announced) log.info("Active limit probing disabled (ENABLE_LIMIT_PROBE=false)")
+                announced = true
+                // Parked, not finished: re-enabling it on the Settings page wakes this up.
+                RuntimeSettings.awaitChange()
+                continue
+            }
+            announced = false
             runCatching { tick() }.onFailure { log.warn("scheduler tick failed: {}", it.message) }
-            delay(tickMs)
+            RuntimeSettings.awaitChange(Duration.ofMillis(tickMs))
         }
     }
 

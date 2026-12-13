@@ -4,7 +4,7 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import org.claudeproxy.accounts.AccountRuntime
 import org.claudeproxy.accounts.generateDeviceId
-import org.claudeproxy.envOrProp
+import org.claudeproxy.config.RuntimeSettings
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
@@ -17,7 +17,7 @@ import java.util.UUID
  * [RequestRewriter] only swaps the identity values.
  */
 object ClaudeCodeClient {
-    val userAgent: String get() = envOrProp("CLAUDE_CODE_USER_AGENT") ?: "claude-cli/2.1.292 (external, cli)"
+    val userAgent: String get() = RuntimeSettings.string(RuntimeSettings.CLAUDE_CODE_USER_AGENT)
 
     /**
      * A CLI session lives for hours, not one request: one id per (purpose, owner, account) per
