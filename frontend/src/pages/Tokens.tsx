@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, fmtTokens, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
-import { ConnectScripts, Copy, Modal, Switch } from '../ui';
+import { ConnectScripts, Copy } from '../ui';
+import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
 
 export function Tokens() {
@@ -42,8 +43,12 @@ export function Tokens() {
 
   return (
     <div className="main-inner">
-      <h1>Proxy Tokens</h1>
-      <p className="sub">Tokens you put into Claude Code to route through this proxy.</p>
+      <div className="page-head">
+        <div>
+          <h1>Proxy Tokens</h1>
+          <p className="sub">Tokens you put into Claude Code to route through this proxy.</p>
+        </div>
+      </div>
 
       {me && (
         <div className="panel narrow">
@@ -108,85 +113,31 @@ const MODEL_SUGGESTIONS = [
 ];
 
 /**
- * One proxy token's settings: the on/off switch and the default model. The model is written over
+ * One proxy token's settings: the access switches and the default model. The model is written over
  * whatever the client asks for on every request — Claude Code's background Haiku calls included —
  * and takes Claude Code's own "[1m]" suffix to switch on the 1M-context window.
  */
 function ProxyTokenModal({ token, onClose, onChanged }: {
   token: ProxyTokenDto; onClose: () => void; onChanged: () => void;
 }) {
-  const [model, setModel] = useState(token.defaultModel ?? '');
-  const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  // A background refresh may bring a newer value; never clobber an edit in progress.
-  useEffect(() => { if (!dirty) setModel(token.defaultModel ?? ''); }, [token.defaultModel, dirty]);
-
-  async function save(value: string | null) {
-    setErr(null);
-    try {
-      await api.updateTokenModel(token.id, value);
-      setDirty(false); setSaved(true); setTimeout(() => setSaved(false), 1500);
-      onChanged();
-    } catch (e: any) { setErr(e.message); }
-  }
-  async function setEnabled(v: boolean) {
-    setErr(null);
-    try { await api.setTokenEnabled(token.id, v); onChanged(); }
-    catch (e: any) { setErr(e.message); }
-  }
-  async function setService(v: boolean) {
-    setErr(null);
-    try { await api.setTokenService(token.id, v); onChanged(); }
-    catch (e: any) { setErr(e.message); }
-  }
-
   return (
-    <Modal title={`Token · ${token.name}`} onClose={onClose} width={560}
-      footer={
-        <>
-          {saved && <span className="hint" style={{ marginRight: 'auto' }}>Saved ✓</span>}
-          {token.defaultModel && <button className="ghost" onClick={() => { setModel(''); save(null); }}>Clear model</button>}
-          <button onClick={() => save(model.trim() || null)} disabled={!dirty}>Save</button>
-          <button className="ghost" onClick={onClose}>Close</button>
-        </>
-      }>
-      {err && <div className="err">{err}</div>}
-
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div>
-          <b>Enabled</b>
-          <p className="hint" style={{ margin: '2px 0 0' }}>
-            Off = clients using this token get 401 immediately, without revoking it.
-          </p>
-        </div>
-        <Switch checked={token.enabled} onChange={setEnabled} />
-      </div>
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 14 }}>
-        <div>
-          <b>Service token</b>
-          <p className="hint" style={{ margin: '2px 0 0' }}>
-            For a bot or pipeline, not your own work: window attribution shows its spend apart from yours.
-          </p>
-        </div>
-        <Switch checked={!!token.service} onChange={setService} />
-      </div>
-
-      <h3 style={{ margin: '20px 0 4px', fontSize: 14 }}>Default model</h3>
-      <p className="hint" style={{ margin: '0 0 8px' }}>
-        Replaces the model of every request made with this token, whatever the client picked.
-        Add <span className="mono">[1m]</span> for the 1M-token context window. Empty = the client decides.
-      </p>
-      <input
-        className="mono" list="proxy-token-models" value={model} style={{ width: '100%' }}
-        onChange={(e) => { setModel(e.target.value); setDirty(true); }}
-        onKeyDown={(e) => e.key === 'Enter' && dirty && save(model.trim() || null)}
-        placeholder="e.g. claude-opus-5-5[1m]"
-      />
-      <datalist id="proxy-token-models">
-        {MODEL_SUGGESTIONS.map((m) => <option key={m} value={m} />)}
-      </datalist>
-    </Modal>
+    <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
+      calls={{ setEnabled: api.setTokenEnabled, setService: api.setTokenService }}
+      extra={{
+        title: 'Default model',
+        hint: <>Replaces the model of every request made with this token, whatever the client picked.
+          Add <span className="mono">[1m]</span> for the 1M-token context window. Empty = the client decides.</>,
+        initial: token.defaultModel ?? '',
+        save: api.updateTokenModel,
+        render: (value, set) => (
+          <>
+            <input className="mono" list="proxy-token-models" value={value} aria-label="Default model"
+              onChange={(e) => set(e.target.value)} placeholder="e.g. claude-opus-5-5[1m]" />
+            <datalist id="proxy-token-models">
+              {MODEL_SUGGESTIONS.map((m) => <option key={m} value={m} />)}
+            </datalist>
+          </>
+        ),
+      }} />
   );
 }

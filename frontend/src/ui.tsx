@@ -195,10 +195,13 @@ export function Check({ checked, onChange, label }: { checked: boolean; onChange
   );
 }
 
-export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ checked, onChange, label, disabled }: {
+  checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean;
+}) {
   return (
-    <label className="switch">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className={'switch' + (disabled ? ' disabled' : '')}>
+      <input type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)} />
       <span className="track" />
     </label>
   );
@@ -516,8 +519,22 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
 
 /* ---------------------------------------------------------------- big lists
    Tables that grow past a screen (accounts, users, tokens, prices) get a search box and paging
-   instead of an endless scroll. Pure client-side: every list here is already loaded whole. */
-export function usePaged<T>(items: T[], match: (item: T, q: string) => boolean, pageSize = 25) {
+   instead of an endless scroll. Pure client-side: every list here is already loaded whole.
+   Seven rows a page: a table that short fits a laptop screen under its page header, so the pager
+   is always in view and nothing scrolls inside a scrolling page. */
+export const PAGE = 7;
+
+/** Compact timestamp for table cells: "Dec 14, 13:05", with the year only when it isn't this one. */
+export function fmtDate(iso: string | number | Date): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '—';
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+export function usePaged<T>(items: T[], match: (item: T, q: string) => boolean, pageSize = PAGE) {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(0);
   const query = q.trim().toLowerCase();
@@ -549,7 +566,7 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
   return (
     <div className="pager">
       <button type="button" className="ghost sm" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
-      <span className="hint">{page + 1} / {pages}</span>
+      <span className="hint pager-pos">{page + 1} / {pages}</span>
       <button type="button" className="ghost sm" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
     </div>
   );

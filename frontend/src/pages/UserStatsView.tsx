@@ -12,7 +12,7 @@ import {
   CacheWriteCell, fmtEventTs, Legend, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
   TOKEN_KINDS, W5H, WindowBurnCharts, WWK,
 } from './statsShared';
-import { Segmented, Select, useChartMode } from '../ui';
+import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '../ui';
 import { liveLabels, TokenUsageChartsRow, usageItems } from './tokenUsage';
 import { ChartMode } from '../Chart';
 import { SkeletonChartRow, SkeletonControls, SkeletonStatsPage } from '../Skeleton';
@@ -105,6 +105,11 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
     setSelAcct((prev) => (prev != null && accountList.some((a) => a.id === prev)) ? prev : accountList[0].id);
     /* eslint-disable-next-line */
   }, [accountKey]);
+
+  const modelRows = s ? (period === 'today' ? s.perModelToday : s.perModel) : [];
+  const modelList = usePaged(modelRows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
+  const recentList = usePaged(s?.recent ?? [], (e, q) =>
+    [e.model, e.accountName, e.source, String(e.httpStatus)].some((v) => !!v && v.toLowerCase().includes(q)));
 
   if (err) return <div className="err">{err}</div>;
   // first load only — the polls below refresh in place rather than falling back to placeholders
@@ -300,59 +305,62 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
 
       <div className="head-row">
         <h2>By model{srcHint}</h2>
-        <Segmented<'today' | 'all'> value={period} onChange={setPeriod} options={[
-          { value: 'today', label: 'Today' }, { value: 'all', label: 'All time' },
-        ]} />
+        <div className="head-tools">
+          {modelRows.length > 7 && <ListSearch value={modelList.q} onChange={modelList.setQ} placeholder="Search models…" />}
+          <Segmented<'today' | 'all'> value={period} onChange={(v) => { setPeriod(v); modelList.setPage(0); }} options={[
+            { value: 'today', label: 'Today' }, { value: 'all', label: 'All time' },
+          ]} />
+        </div>
       </div>
-      {(() => {
-        const rows = period === 'today' ? s.perModelToday : s.perModel;
-        return (
-          <div className="tablewrap">
-            <table>
-              <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
-              <tbody>
-                {rows.map((m, i) => (
-                  <tr key={i}>
-                    <td className="mono">{m.model ?? '—'}</td>
-                    <td className="num">{m.requests.toLocaleString()}</td>
-                    <td className="num">{m.cleanTokens.toLocaleString()}</td>
-                    <td className="num">{fmtUsd(m.cost)}</td>
-                  </tr>
-                ))}
-                {rows.length === 0 && <tr><td colSpan={4} className="hint">No usage {period === 'today' ? 'today' : 'yet'}.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        );
-      })()}
-
-      <h2>Recent requests{srcHint}</h2>
       <div className="tablewrap">
-        <table>
-          <thead><tr><th>Time</th><th>Source</th><th>Account</th><th>Model</th><th>In</th><th>Out</th><th>Cache R</th><th>Cache W</th><th>Cost</th><th>Status</th></tr></thead>
+        <table className="rtable">
+          <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
           <tbody>
-            {s.recent.map((e) => (
-              <tr key={e.id}>
-                <td className="hint">{fmtEventTs(e.ts)}</td>
-                <td>{sourceBadge(e.source)}</td>
-                <td>{e.accountName ?? '—'}</td>
-                <td className="hint">
-                  <span className="row" style={{ gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                    {e.model ?? '—'}<PremiumMarks e={e} />
-                  </span>
-                </td>
-                <td className="num">{e.inputTokens}</td>
-                <td className="num">{e.outputTokens}</td>
-                <td className="num">{e.cacheReadTokens}</td>
-                <td className="num"><CacheWriteCell e={e} /></td>
-                <td className="num">{fmtUsd(e.cost)}</td>
-                <td>{statusBadge(e.httpStatus)}</td>
+            {modelList.rows.map((m, i) => (
+              <tr key={m.model ?? `none-${i}`}>
+                <td className="cell-main"><span className="mono trunc" title={m.model ?? undefined}>{m.model ?? '—'}</span></td>
+                <td className="num" data-label="Requests">{m.requests.toLocaleString()}</td>
+                <td className="num" data-label="Tokens">{m.cleanTokens.toLocaleString()}</td>
+                <td className="num" data-label="Cost">{fmtUsd(m.cost)}</td>
               </tr>
             ))}
-            {s.recent.length === 0 && <tr><td colSpan={10} className="hint">No requests yet.</td></tr>}
+            {modelRows.length === 0 && <tr><td colSpan={4} className="empty">No usage {period === 'today' ? 'today' : 'yet'}.</td></tr>}
+            {modelRows.length > 0 && modelList.matched === 0 && <tr><td colSpan={4} className="empty">No model matches “{modelList.q}”.</td></tr>}
           </tbody>
         </table>
       </div>
+      <Pager page={modelList.page} pages={modelList.pages} onPage={modelList.setPage} />
+
+      <div className="head-row">
+        <h2>Recent requests{srcHint}</h2>
+        {s.recent.length > 7 && <ListSearch value={recentList.q} onChange={recentList.setQ} placeholder="Model, account, status…" />}
+      </div>
+      <div className="tablewrap">
+        <table className="rtable">
+          <thead><tr><th>Time</th><th className="col-md">Source</th><th className="col-lg">Account</th><th>Model</th><th className="num col-lg">In</th><th className="num col-lg">Out</th><th className="num col-xl">Cache R</th><th className="num col-xl">Cache W</th><th className="num">Cost</th><th>Status</th></tr></thead>
+          <tbody>
+            {recentList.rows.map((e) => (
+              <tr key={e.id}>
+                <td className="hint" data-label="Time">{fmtEventTs(e.ts)}</td>
+                <td className="col-md" data-label="Source">{sourceBadge(e.source)}</td>
+                <td className="col-lg" data-label="Account"><span className="trunc">{e.accountName ?? '—'}</span></td>
+                <td className="hint cell-wrap" data-label="Model">
+                  <span className="name-line"><span className="trunc" title={e.model ?? undefined}>{e.model ?? '—'}</span><PremiumMarks e={e} /></span>
+                </td>
+                <td className="num col-lg" data-label="In">{e.inputTokens.toLocaleString()}</td>
+                <td className="num col-lg" data-label="Out">{e.outputTokens.toLocaleString()}</td>
+                <td className="num col-xl" data-label="Cache R">{e.cacheReadTokens.toLocaleString()}</td>
+                <td className="num col-xl" data-label="Cache W"><CacheWriteCell e={e} /></td>
+                <td className="num" data-label="Cost">{fmtUsd(e.cost)}</td>
+                <td data-label="Status">{statusBadge(e.httpStatus)}</td>
+              </tr>
+            ))}
+            {s.recent.length === 0 && <tr><td colSpan={10} className="empty">No requests yet.</td></tr>}
+            {s.recent.length > 0 && recentList.matched === 0 && <tr><td colSpan={10} className="empty">Nothing matches “{recentList.q}”.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={recentList.page} pages={recentList.pages} onPage={recentList.setPage} />
     </>
   );
 }
@@ -365,6 +373,7 @@ function McpBlock({ userId, days, endDate, mode }: {
   userId: number | null; days: number; endDate: string; mode: ChartMode;
 }) {
   const [data, setData] = useState<McpUsage | null>(null);
+  const toolList = usePaged(data?.tools ?? [], (t, q) => t.name.toLowerCase().includes(q));
   useEffect(() => {
     let gone = false;
     const load = () => api.userMcpUsage(userId, days, endDate).then((d) => { if (!gone) setData(d); }).catch(() => {});
@@ -413,24 +422,31 @@ function McpBlock({ userId, days, endDate, mode }: {
           <Legend items={series.map((s) => ({ key: s.name, label: s.name, color: s.color }))} />
         </div>
       </div>
+      {data.tools.length > 7 && (
+        <div className="list-toolbar">
+          <ListSearch value={toolList.q} onChange={toolList.setQ} placeholder="Search tools…"
+            count={toolList.q ? `${toolList.matched} / ${toolList.total}` : `${toolList.total} tools`} />
+        </div>
+      )}
       <div className="tablewrap">
-        <table>
-          <thead><tr><th>Server</th><th>Tool</th><th className="num">Calls</th><th style={{ width: '30%' }}>Share</th></tr></thead>
+        <table className="rtable">
+          <thead><tr><th>Server</th><th>Tool</th><th className="num">Calls</th><th className="col-md" style={{ width: '30%' }}>Share</th></tr></thead>
           <tbody>
-            {data.tools.map((t, i) => {
+            {toolList.rows.map((t) => {
+              const i = data.tools.indexOf(t);
               const [server, tool] = splitMcpName(t.name);
               const share = total > 0 ? (t.totalCalls / total) * 100 : 0;
               return (
                 <tr key={t.name}>
-                  <td>
+                  <td data-label="Server">
                     <span className="lg">
                       <span className="sw" style={{ background: i < TOP ? SERIES_COLORS[i % SERIES_COLORS.length] : SERIES_COLORS[TOP % SERIES_COLORS.length] }} />
-                      <span className="badge muted">{server || 'mcp'}</span>
+                      <span className="badge muted trunc">{server || 'mcp'}</span>
                     </span>
                   </td>
-                  <td className="mono" title={t.name}>{tool}</td>
-                  <td className="num">{fmtCalls(t.totalCalls)}</td>
-                  <td>
+                  <td data-label="Tool"><span className="mono trunc" title={t.name}>{tool}</span></td>
+                  <td className="num" data-label="Calls">{fmtCalls(t.totalCalls)}</td>
+                  <td className="col-md cell-full" data-label="Share">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div className="bar" style={{ flex: 1 }}>
                         <span style={{ width: `${maxCalls > 0 ? Math.max(2, Math.round((t.totalCalls / maxCalls) * 100)) : 0}%` }} />
@@ -441,9 +457,11 @@ function McpBlock({ userId, days, endDate, mode }: {
                 </tr>
               );
             })}
+            {toolList.matched === 0 && <tr><td colSpan={4} className="empty">No tool matches “{toolList.q}”.</td></tr>}
           </tbody>
         </table>
       </div>
+      <Pager page={toolList.page} pages={toolList.pages} onPage={toolList.setPage} />
     </>
   );
 }
@@ -470,26 +488,32 @@ function PerTokenBlock({ userId, source, title, days, endDate, mode, live }: {
   useLiveRefresh(live != null, LIVE_REFRESH_MS, load);
 
   const items = useMemo(() => usageItems(data), [data]);
+  const list = usePaged(items, (it, q) => it.label.toLowerCase().includes(q));
   if (!data || items.length === 0) return null;
 
   return (
     <>
-      <h2>{title}</h2>
+      <div className="head-row">
+        <h2>{title}</h2>
+        {items.length > 7 && <ListSearch value={list.q} onChange={list.setQ} placeholder="Search tokens…" />}
+      </div>
       <div className="tablewrap">
-        <table>
+        <table className="rtable">
           <thead><tr><th>Token</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
           <tbody>
-            {items.map((it) => (
+            {list.rows.map((it) => (
               <tr key={it.key}>
-                <td><span className="lg"><span className="sw" style={{ background: it.color }} />{it.label}</span></td>
-                <td className="num">{it.s.totalRequests.toLocaleString()}</td>
-                <td className="num">{fmtTokens(it.s.totalTokens)}</td>
-                <td className="num">{fmtUsd(it.s.totalCost)}</td>
+                <td className="cell-main"><span className="lg"><span className="sw" style={{ background: it.color }} /><span className="trunc" title={it.label}>{it.label}</span></span></td>
+                <td className="num" data-label="Requests">{it.s.totalRequests.toLocaleString()}</td>
+                <td className="num" data-label="Tokens">{fmtTokens(it.s.totalTokens)}</td>
+                <td className="num" data-label="Cost">{fmtUsd(it.s.totalCost)}</td>
               </tr>
             ))}
+            {list.matched === 0 && <tr><td colSpan={4} className="empty">No token matches “{list.q}”.</td></tr>}
           </tbody>
         </table>
       </div>
+      <Pager page={list.page} pages={list.pages} onPage={list.setPage} />
       <TokenUsageChartsRow data={data} mode={mode} />
     </>
   );

@@ -26,13 +26,13 @@ export function UserStats() {
 
   return (
     <div className="main-inner">
-      <div className="section-head" style={{ marginTop: 0 }}>
+      <div className="page-head">
         <div>
           <h1>
             {selected?.username ?? `User #${uid}`}
-            {selected && !selected.enabled && <span className="badge bad" style={{ marginLeft: 10, verticalAlign: 'middle' }}>disabled</span>}
+            {selected && !selected.enabled && <span className="badge bad title-badge">disabled</span>}
           </h1>
-          <p className="sub" style={{ margin: 0 }}>Full usage statistics for this user — all sources, per token.</p>
+          <p className="sub">Full usage statistics for this user — all sources, per token.</p>
         </div>
         <button className="ghost" onClick={() => navigate('/users')}>← Users</button>
       </div>

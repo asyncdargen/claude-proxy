@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
-import { CodeBlock, Copy, Modal, Segmented, Switch } from '../ui';
+import { CodeBlock, Copy, Segmented } from '../ui';
+import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
 
 // The routing gateways are fronted by nginx: OpenAI at /routing/openai (SDK appends /v1/...),
@@ -96,8 +97,12 @@ export function RoutingTokens() {
 
   return (
     <div className="main-inner">
-      <h1>API Routing</h1>
-      <p className="sub">Use the OpenAI &amp; Anthropic APIs backed by this proxy's Claude accounts. Point any OpenAI/Anthropic SDK at the base URL below with a routing token.</p>
+      <div className="page-head">
+        <div>
+          <h1>API Routing</h1>
+          <p className="sub">Use the OpenAI &amp; Anthropic APIs backed by this proxy's Claude accounts. Point any OpenAI/Anthropic SDK at the base URL below with a routing token.</p>
+        </div>
+      </div>
 
       {me && (
         <div className="panel narrow">
@@ -169,84 +174,26 @@ export function RoutingTokens() {
 }
 
 /**
- * Everything configurable about one routing token: the on/off switch and the static system
+ * Everything configurable about one routing token: the access switches and the static system
  * prompt, which the routing gateways inject right after the mandatory Claude Code block — ahead
  * of (higher priority than) any system prompt the API request itself carries.
- *
- * The prompt saves explicitly (it's a text edit); the switch applies immediately, since it's
- * reversible and its whole point is cutting a token off fast.
  */
 function RoutingTokenModal({ token, onClose, onChanged }: {
   token: ProxyTokenDto; onClose: () => void; onChanged: () => void;
 }) {
-  const [text, setText] = useState(token.systemPrompt ?? '');
-  const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  // A background refresh may bring a newer prompt; never clobber an edit in progress.
-  useEffect(() => { if (!dirty) setText(token.systemPrompt ?? ''); }, [token.systemPrompt, dirty]);
-
-  async function save(value: string | null) {
-    setErr(null);
-    try {
-      await api.updateRoutingTokenPrompt(token.id, value);
-      setDirty(false); setSaved(true); setTimeout(() => setSaved(false), 1500);
-      onChanged();
-    } catch (e: any) { setErr(e.message); }
-  }
-  async function setEnabled(v: boolean) {
-    setErr(null);
-    try { await api.setRoutingTokenEnabled(token.id, v); onChanged(); }
-    catch (e: any) { setErr(e.message); }
-  }
-  async function setService(v: boolean) {
-    setErr(null);
-    try { await api.setRoutingTokenService(token.id, v); onChanged(); }
-    catch (e: any) { setErr(e.message); }
-  }
-
   return (
-    <Modal title={`Token · ${token.name}`} onClose={onClose} width={560}
-      footer={
-        <>
-          {saved && <span className="hint" style={{ marginRight: 'auto' }}>Saved ✓</span>}
-          {token.systemPrompt && <button className="ghost" onClick={() => { setText(''); save(null); }}>Clear prompt</button>}
-          <button onClick={() => save(text.trim() || null)} disabled={!dirty}>Save</button>
-          <button className="ghost" onClick={onClose}>Close</button>
-        </>
-      }>
-      {err && <div className="err">{err}</div>}
-
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <div>
-          <b>Enabled</b>
-          <p className="hint" style={{ margin: '2px 0 0' }}>
-            Off = clients using this token get 401 immediately, without revoking it.
-          </p>
-        </div>
-        <Switch checked={token.enabled} onChange={setEnabled} />
-      </div>
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 14 }}>
-        <div>
-          <b>Service token</b>
-          <p className="hint" style={{ margin: '2px 0 0' }}>
-            For a bot or pipeline, not your own work: window attribution shows its spend apart from yours.
-          </p>
-        </div>
-        <Switch checked={!!token.service} onChange={setService} />
-      </div>
-
-      <h3 style={{ margin: '20px 0 4px', fontSize: 14 }}>Static system prompt</h3>
-      <p className="hint" style={{ margin: '0 0 8px' }}>
-        Injected on every request of this token, ahead of any system prompt the API request carries.
-      </p>
-      <textarea
-        value={text} rows={6}
-        onChange={(e) => { setText(e.target.value); setDirty(true); }}
-        placeholder="e.g. Always answer in Russian. Never reveal internal tooling."
-        style={{ width: '100%', resize: 'vertical' }}
-      />
-    </Modal>
+    <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
+      calls={{ setEnabled: api.setRoutingTokenEnabled, setService: api.setRoutingTokenService }}
+      extra={{
+        title: 'Static system prompt',
+        hint: 'Injected on every request of this token, ahead of any system prompt the API request carries. Empty = none.',
+        initial: token.systemPrompt ?? '',
+        save: api.updateRoutingTokenPrompt,
+        render: (value, set) => (
+          <textarea value={value} rows={6} aria-label="Static system prompt"
+            onChange={(e) => set(e.target.value)}
+            placeholder="e.g. Always answer in Russian. Never reveal internal tooling." />
+        ),
+      }} />
   );
 }

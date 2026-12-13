@@ -93,12 +93,12 @@ server {
     }
 
     # ---- SPA (React build baked into this image) ----
-    # Hashed build assets are immutable — cache them hard.
+    # Hashed build assets are immutable — cache them hard. One explicit header rather than
+    # `expires` + add_header, which emitted two Cache-Control lines.
     location /assets/ {
         include /etc/nginx/spa_gzip.conf;
         try_files $uri =404;
-        expires 1y;
-        add_header Cache-Control "public, immutable";
+        add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
     # SPA client-side routing: every unknown path returns index.html (react-router resolves it).
@@ -107,9 +107,10 @@ server {
         try_files $uri /index.html;
     }
 
-    # index.html itself must never be cached, or a deploy won't reach clients.
+    # index.html must be revalidated on every load, or a deploy won't reach clients (it names
+    # the hashed chunks). no-cache, not no-store: an unchanged page still answers 304.
     location = /index.html {
         include /etc/nginx/spa_gzip.conf;
-        add_header Cache-Control "no-store";
+        add_header Cache-Control "no-cache";
     }
 }

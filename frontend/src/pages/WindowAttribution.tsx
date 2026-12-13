@@ -134,9 +134,11 @@ function PeriodCard({ kind, periods, user, now }: { kind: '5h' | '7d'; periods: 
           {now - Date.parse(period.observedAt) > 600_000 ? 'Stale · over 10 min' : 'Observed recently'}
         </span>}
       </div>
-      <p className="hint">Started {timestamp(period.startAt)}</p>
-      <p className="hint">{period.endAt ? `${period.current ? 'Resets' : 'Period ended'} ${timestamp(period.endAt)}` : 'Reset unknown'}</p>
-      <p className="hint">Observed {timestamp(period.observedAt)}</p>
+      <div className="attribution-meta hint">
+        <span>Started {timestamp(period.startAt)}</span>
+        <span>{period.endAt ? `${period.current ? 'Resets' : 'Period ended'} ${timestamp(period.endAt)}` : 'Reset unknown'}</span>
+        <span>Observed {timestamp(period.observedAt)}</span>
+      </div>
       <AttributionChart key={period.id} period={period} label={kind === '5h' ? '5-hour' : 'Weekly'} user={user} />
       <ul className="attribution-contributors" aria-label={`${title} estimated breakdown`}>
         {period.contributors.map((c) => <li key={c.key}>

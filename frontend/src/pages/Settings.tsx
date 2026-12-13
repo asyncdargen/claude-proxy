@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RuntimeSettingDto, runtimeSettingsApi } from '../api';
 import { NumberInput, Select, Switch, Wizard, WizardStep } from '../ui';
+import { SkeletonLine } from '../Skeleton';
 
 /* Runtime settings: the service's operational knobs (background jobs, routing identity), each
    with its env value and an optional admin override that applies without a restart. Sections are
@@ -47,7 +48,7 @@ function SettingField({ s, value, onChange, onReset, busy }: {
   const bound = fmtBound(s);
   let control;
   if (s.type === 'bool') {
-    control = <Switch checked={value === 'true'} onChange={(c) => onChange(String(c))} />;
+    control = <Switch checked={value === 'true'} onChange={(c) => onChange(String(c))} label={s.key} />;
   } else if (s.choices) {
     control = <Select ariaLabel={s.key} value={value} onChange={onChange} options={s.choices.map((c) => ({ value: c, label: c }))} />;
   } else if (s.type === 'int' || s.type === 'double') {
@@ -151,16 +152,20 @@ export function Settings() {
 
   return (
     <div className="main-inner">
-      <h1>Settings</h1>
-      <p className="sub">
-        Runtime knobs, read live by the service. An override set here wins over the env var and applies without a restart;
-        Reset drops it again.
-      </p>
+      <div className="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p className="sub">
+            Runtime knobs, read live by the service. An override set here wins over the env var and applies without a restart;
+            Reset drops it again.
+          </p>
+        </div>
+      </div>
       {err && <div className="err">{err}</div>}
       {note && <div className="hint rs-note">{note}</div>}
       <div className="panel">
         {rows == null
-          ? <span className="hint">Loading…</span>
+          ? <div className="rs-list" aria-busy="true">{[0, 1, 2].map((i) => <SkeletonLine key={i} height={64} />)}</div>
           : (
             <Wizard steps={steps} initialMode="all" busy={busy} onFinish={save}
               finishLabel={dirty.length ? `Save ${dirty.length} change${dirty.length === 1 ? '' : 's'}` : 'Save'} />

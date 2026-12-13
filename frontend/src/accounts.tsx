@@ -3,7 +3,7 @@
 // admin oversight view on the Users page.
 import { ReactNode, useEffect, useState } from 'react';
 import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, WindowLimitDto } from './api';
-import { ListSearch, Modal, NumberInput, Pager, Segmented, Switch, usePaged, Wizard, WizardStep } from './ui';
+import { fmtDate, ListSearch, Modal, NumberInput, Pager, Segmented, Switch, usePaged, Wizard, WizardStep } from './ui';
 
 /** The scope-specific API calls a table/modal needs. Bound to the global or personal endpoints. */
 export interface AccountApi {
@@ -43,7 +43,7 @@ export function ShareControl({ a, onShare }: { a: AccountDto; onShare: (until: s
   }
   return (
     <>
-      <select value={hours} onChange={(e) => setHours(+e.target.value)} title="How long to share this account with the pool">
+      <select className="sm" value={hours} onChange={(e) => setHours(+e.target.value)} title="How long to share this account with the pool" aria-label="Share for">
         {SHARE_HOURS.map((o) => <option key={o.h} value={o.h}>{o.label}</option>)}
       </select>
       <button className="sm ghost" onClick={() => onShare(new Date(Date.now() + hours * 3600_000).toISOString())}>Share</button>
@@ -397,11 +397,11 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
   const [filters, setFilters] = useState<AccountFilters>(NO_FILTERS);
   const now = useNow();
   const filtered = accounts.filter((a) => passesFilters(a, filters, now));
-  const list = usePaged(filtered, (a, q) => matchesQuery(a, q, groupName(a.groupId) ?? undefined), 25);
+  const list = usePaged(filtered, (a, q) => matchesQuery(a, q, groupName(a.groupId) ?? undefined));
   const setFilter = (patch: Partial<AccountFilters>) => { setFilters({ ...filters, ...patch }); list.setPage(0); };
   const plans = Array.from(new Set(accounts.map(planOf)));
   const narrowed = list.q.trim() !== '' || filters.health !== 'all' || filters.plan !== 'all' || filters.enabled !== 'all';
-  const cols = 7 + (showGroup ? 1 : 0) + (showOwner ? 1 : 0) + (canManage ? 1 : 0);
+  const cols = 6 + (showGroup ? 1 : 0) + (showOwner ? 1 : 0) + (canManage ? 1 : 0);
   return (
     <>
       {accounts.length >= TOOLBAR_MIN && (
@@ -422,12 +422,12 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
         </div>
       )}
     <div className="tablewrap acct-wrap">
-      <table className="acct-table">
+      <table className="acct-table rtable">
         <thead>
           <tr>
-            <th>Prio</th><th>Name</th>{showOwner && <th>Owner</th>}{showGroup && <th>Group</th>}<th>Plan</th>
+            <th className="num col-md" title="Priority">Prio</th><th>Name</th>{showOwner && <th>Owner</th>}{showGroup && <th className="col-lg">Group</th>}
             <th>5-hour</th><th>Weekly</th>
-            <th className="num">Total</th><th>Status</th>{canManage && <th></th>}
+            <th className="num col-xl">Total</th><th>Status</th>{canManage && <th><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -435,42 +435,47 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             const total = a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens;
             return (
             <tr key={a.id} className={a.enabled ? undefined : 'off'}>
-              <td className="num">{a.priority}</td>
-              <td>
+              <td className="num col-md prio" data-label="Priority">{a.priority}</td>
+              <td className="cell-main cell-wrap">
+                {/* The plan rides under the name rather than in its own column: one column less
+                    is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
-                  <span>{a.name}</span>
+                  <span className="trunc acct-title" title={a.name}>{a.name}</span>
                   {a.id === activeAccountId && <span className="badge active">active</span>}
-                  {a.proxy && <span className="badge muted mono" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
+                </div>
+                <div className="acct-meta">
+                  {planBadge(a)}
+                  {showGroup && a.groupId != null && <span className="grouptag only-lg">{groupName(a.groupId) ?? `#${a.groupId}`}</span>}
+                  {a.proxy && <span className="badge muted mono trunc" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
                 </div>
               </td>
-              {showOwner && <td>{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</td>}
-              {showGroup && <td>{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
-              <td>{planBadge(a)}</td>
+              {showOwner && <td data-label="Owner"><span className="trunc">{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</span></td>}
+              {showGroup && <td className="col-lg" data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
               {a.type === 'API_KEY'
-                ? <td colSpan={2}><ApiUpstreamCell a={a} /></td>
+                ? <td colSpan={2} className="cell-wrap cell-full" data-label="Upstream"><ApiUpstreamCell a={a} /></td>
                 : <>
-                    <td>{a.fiveHourLimited === false
+                    <td data-label="5-hour">{a.fiveHourLimited === false
                       ? <span className="badge muted" title="This plan has no 5-hour window — Anthropic reports only the weekly limit (verified Ultra).">no 5h limit</span>
                       : <WindowCell w={a.fiveHour} isApi={false} />}</td>
-                    <td><WindowCell w={a.weekly} isApi={false} overage={a.overage} /></td>
+                    <td data-label="Weekly"><WindowCell w={a.weekly} isApi={false} overage={a.overage} /></td>
                   </>}
-              <td className="num totalcell"
+              <td className="num totalcell col-xl" data-label="Total tokens"
                 onMouseEnter={(e) => setHover({ a, x: e.clientX, y: e.clientY })}
                 onMouseMove={(e) => setHover({ a, x: e.clientX, y: e.clientY })}
                 onMouseLeave={() => setHover((h) => (h?.a.id === a.id ? null : h))}>
                 {fmtTokens(total)}
               </td>
-              <td>
-                <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+              <td className="cell-wrap" data-label="Status">
+                <div className="badge-row">
                   {healthBadge(a)}{creditsBadge(a)}{graceBadge(a)}
-                  {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title="Lent to the shared pool">shared until {new Date(a.sharedUntil).toLocaleString()}</span>}
+                  {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title={`Lent to the shared pool until ${new Date(a.sharedUntil).toLocaleString()}`}>shared · {fmtDate(a.sharedUntil)}</span>}
                 </div>
                 <FreshnessNote a={a} now={now} />
               </td>
               {canManage && (
-                <td>
-                  <div className="row acct-actions">
-                    <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} />
+                <td className="cell-actions">
+                  <div className="row-actions acct-actions">
+                    <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} label={`${a.name} enabled`} />
                     {onShare && <ShareControl a={a} onShare={(u) => onShare(a, u)} />}
                     <button className="sm ghost" onClick={() => onEdit(a)}>Edit</button>
                     {canRefreshNow(a, now)
@@ -482,8 +487,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
               )}
             </tr>
           ); })}
-          {accounts.length === 0 && <tr><td colSpan={cols} className="hint">{emptyText}</td></tr>}
-          {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="hint">No account matches.</td></tr>}
+          {accounts.length === 0 && <tr><td colSpan={cols} className="empty">{emptyText}</td></tr>}
+          {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="empty">No account matches.</td></tr>}
         </tbody>
       </table>
       {hover && <TokenTooltip h={hover} />}
