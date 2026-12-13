@@ -125,8 +125,17 @@ data class AccountRuntime(
             deviceId = deviceId,
             accountUuid = accountUuid,
             createdAt = createdAt,
+            limitsUpdatedAt = limitsUpdatedAt?.toString(),
         )
     }
+
+    /**
+     * When this subscription's limits were last observed. The in-memory [LimitState.updatedAt]
+     * is lost on reload while each persisted window keeps its own stamp, so take the newest of
+     * all of them. API keys have no windows to be fresh or stale about.
+     */
+    val limitsUpdatedAt: Instant? get() =
+        if (isApiKey) null else (listOfNotNull(limit.updatedAt) + limit.windows.values.mapNotNull { it.updatedAt }).maxOrNull()
 }
 
 private fun OverageState.toDto() = OverageDto(

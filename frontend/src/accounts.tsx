@@ -1,9 +1,9 @@
 // Shared account UI: the rich pool table, summary cards, add/edit modals and group
 // management. Used by the Dashboard (global pool), My Accounts (personal) and the
 // admin oversight view on the Users page.
-import { ReactNode, useState } from 'react';
-import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, WindowLimitDto } from './api';
-import { Modal, NumberInput, Segmented, Switch } from './ui';
+import { ReactNode, useEffect, useState } from 'react';
+import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, WindowLimitDto } from './api';
+import { ListSearch, Modal, NumberInput, Pager, Segmented, Switch, usePaged, Wizard, WizardStep } from './ui';
 
 /** The scope-specific API calls a table/modal needs. Bound to the global or personal endpoints. */
 export interface AccountApi {
@@ -48,6 +48,66 @@ export function ShareControl({ a, onShare }: { a: AccountDto; onShare: (until: s
       </select>
       <button className="sm ghost" onClick={() => onShare(new Date(Date.now() + hours * 3600_000).toISOString())}>Share</button>
     </>
+  );
+}
+
+/* ---------------------------------------------------------------- limit freshness
+   How old an account's limit reading is. Live traffic refreshes it on every response and the
+   LimitProbe samples every ~30 minutes, so:
+     fresh  (green) < 10 min — the account is carrying traffic, the figures are live;
+     recent (grey)  < 1 h    — an idle account between two probe rounds, normal;
+     stale  (amber) ≥ 1 h    — at least one probe round was missed: treat the bars with suspicion;
+     never  (amber)          — nothing was ever observed.
+   A manual ↻ is pointless right after a reading, so it is hidden for the first minute. */
+export const FRESH_MS = 10 * 60_000;
+export const RECENT_MS = 60 * 60_000;
+export const REFRESH_COOLDOWN_MS = 60_000;
+export type Freshness = 'fresh' | 'recent' | 'stale' | 'never';
+
+export function freshnessOf(iso: string | null | undefined, now: number = Date.now()): Freshness {
+  if (!iso) return 'never';
+  const age = now - new Date(iso).getTime();
+  if (!isFinite(age)) return 'never';
+  if (age < FRESH_MS) return 'fresh';
+  if (age < RECENT_MS) return 'recent';
+  return 'stale';
+}
+
+export function fmtAgo(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return 'never updated';
+  const age = Math.max(0, now - new Date(iso).getTime());
+  return age < 60_000 ? 'updated just now' : `updated ${fmtDuration(age)} ago`;
+}
+
+/** Whether a manual refresh makes sense: not within a minute of the last reading. */
+export function canRefreshNow(a: Pick<AccountDto, 'limitsUpdatedAt'>, now: number = Date.now()): boolean {
+  if (!a.limitsUpdatedAt) return true;
+  return now - new Date(a.limitsUpdatedAt).getTime() >= REFRESH_COOLDOWN_MS;
+}
+
+/** A clock that ticks, so "3m ago" and the ↻ cooldown move on a page that doesn't poll. */
+function useNow(everyMs = 15_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), everyMs); return () => clearInterval(t); }, [everyMs]);
+  return now;
+}
+
+const FRESH_LABEL: Record<Freshness, string> = {
+  fresh: 'live — updated in the last 10 minutes',
+  recent: 'updated within the hour',
+  stale: 'stale — no reading for over an hour',
+  never: 'no limit reading yet',
+};
+
+function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
+  if (a.type === 'API_KEY') return null; // no windows: nothing to be fresh about
+  const f = freshnessOf(a.limitsUpdatedAt, now);
+  const exact = a.limitsUpdatedAt ? new Date(a.limitsUpdatedAt).toLocaleString() : 'never';
+  return (
+    <span className="freshness" title={`Limits ${FRESH_LABEL[f]}\nLast reading: ${exact}`}>
+      <span className={`fresh-dot ${f}`} aria-label={f} />
+      <span className="hint">{fmtAgo(a.limitsUpdatedAt, now)}</span>
+    </span>
   );
 }
 
@@ -274,43 +334,116 @@ function TokenTooltip({ h }: { h: HoverState }) {
   );
 }
 
-export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onToggle, onDelete, onRefreshOne, onShare }: {
-  stats: PoolStats;
+/* ---------------------------------------------------------------- list filters
+   Search + chips for big pools. Pure functions so the filter rules are testable on their own. */
+export type HealthFilter = 'all' | 'ok' | 'problem';
+export type PlanFilter = 'all' | AccountKind | 'API';
+export type EnabledFilter = 'all' | 'on' | 'off';
+export interface AccountFilters { health: HealthFilter; plan: PlanFilter; enabled: EnabledFilter; }
+export const NO_FILTERS: AccountFilters = { health: 'all', plan: 'all', enabled: 'all' };
+
+const isLimited = (a: AccountDto, now: number) => !!a.rateLimitedUntil && new Date(a.rateLimitedUntil).getTime() > now;
+export const planOf = (a: AccountDto): PlanFilter => (a.type === 'API_KEY' ? 'API' : a.kind ?? 'NONE');
+
+export function passesFilters(a: AccountDto, f: AccountFilters, now: number = Date.now()): boolean {
+  const healthy = a.health === 'OK' && !isLimited(a, now);
+  if (f.health === 'ok' && !healthy) return false;
+  if (f.health === 'problem' && healthy) return false;
+  if (f.plan !== 'all' && planOf(a) !== f.plan) return false;
+  if (f.enabled === 'on' && !a.enabled) return false;
+  if (f.enabled === 'off' && a.enabled) return false;
+  return true;
+}
+
+/** Search over name, owner and group — the three things people remember an account by. */
+export function matchesQuery(a: AccountDto, q: string, groupName?: string): boolean {
+  return [a.name, a.ownerName, groupName].some((s) => !!s && s.toLowerCase().includes(q));
+}
+
+const PLAN_CHIP: Record<string, string> = { NONE: 'No plan', PRO: 'Pro', MAX: 'Max', ULTRA: 'Ultra', API: 'API key' };
+/** Below this many rows the toolbar is noise: everything is on screen anyway. */
+const TOOLBAR_MIN = 6;
+
+function Chips<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
+}) {
+  return (
+    <div className="chip-group" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={'chip' + (o.value === value ? ' on' : '')}
+          aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+export function AccountsTable({ accounts, activeAccountId = null, groups, showGroup, showOwner = false, canManage, onEdit, onToggle, onDelete, onRefreshOne, onShare, emptyText = 'No accounts yet.' }: {
+  accounts: AccountDto[];
+  activeAccountId?: number | null;
   groups: GroupDto[];
   showGroup: boolean;
+  /** Admin oversight: a column naming whose personal account each row is. */
+  showOwner?: boolean;
   canManage: boolean;
   onEdit: (a: AccountDto) => void;
   onToggle: (a: AccountDto, v: boolean) => void;
   onDelete: (a: AccountDto) => void;
   onRefreshOne: (a: AccountDto) => void;
   onShare?: (a: AccountDto, until: string | null) => void;
+  emptyText?: string;
 }) {
   const groupName = (id: number | null) => groups.find((g) => g.id === id)?.name;
   const [hover, setHover] = useState<HoverState | null>(null);
-  const cols = 7 + (showGroup ? 1 : 0) + (canManage ? 1 : 0);
+  const [filters, setFilters] = useState<AccountFilters>(NO_FILTERS);
+  const now = useNow();
+  const filtered = accounts.filter((a) => passesFilters(a, filters, now));
+  const list = usePaged(filtered, (a, q) => matchesQuery(a, q, groupName(a.groupId) ?? undefined), 25);
+  const setFilter = (patch: Partial<AccountFilters>) => { setFilters({ ...filters, ...patch }); list.setPage(0); };
+  const plans = Array.from(new Set(accounts.map(planOf)));
+  const narrowed = list.q.trim() !== '' || filters.health !== 'all' || filters.plan !== 'all' || filters.enabled !== 'all';
+  const cols = 7 + (showGroup ? 1 : 0) + (showOwner ? 1 : 0) + (canManage ? 1 : 0);
   return (
-    <div className="tablewrap">
-      <table>
+    <>
+      {accounts.length >= TOOLBAR_MIN && (
+        <div className="list-toolbar acct-toolbar">
+          <ListSearch value={list.q} onChange={list.setQ}
+            placeholder={showOwner ? 'Search name, owner…' : showGroup ? 'Search name, group…' : 'Search accounts…'}
+            count={narrowed ? `${list.matched} of ${accounts.length}` : `${accounts.length} accounts`} />
+          <Chips<HealthFilter> label="Health" value={filters.health} onChange={(health) => setFilter({ health })}
+            options={[{ value: 'all', label: 'Any health' }, { value: 'ok', label: 'Healthy' }, { value: 'problem', label: 'Problems' }]} />
+          {plans.length > 1 && (
+            <Chips<PlanFilter> label="Plan" value={filters.plan} onChange={(plan) => setFilter({ plan })}
+              options={[{ value: 'all', label: 'Any plan' }, ...(['ULTRA', 'MAX', 'PRO', 'NONE', 'API'] as PlanFilter[])
+                .filter((p) => plans.includes(p)).map((p) => ({ value: p, label: PLAN_CHIP[p] }))]} />
+          )}
+          <Chips<EnabledFilter> label="Enabled" value={filters.enabled} onChange={(enabled) => setFilter({ enabled })}
+            options={[{ value: 'all', label: 'All' }, { value: 'on', label: 'Enabled' }, { value: 'off', label: 'Disabled' }]} />
+          {narrowed && <button type="button" className="ghost sm" onClick={() => { setFilters(NO_FILTERS); list.setQ(''); }}>Clear</button>}
+        </div>
+      )}
+    <div className="tablewrap acct-wrap">
+      <table className="acct-table">
         <thead>
           <tr>
-            <th>Prio</th><th>Name</th>{showGroup && <th>Group</th>}<th>Plan</th>
+            <th>Prio</th><th>Name</th>{showOwner && <th>Owner</th>}{showGroup && <th>Group</th>}<th>Plan</th>
             <th>5-hour</th><th>Weekly</th>
             <th className="num">Total</th><th>Status</th>{canManage && <th></th>}
           </tr>
         </thead>
         <tbody>
-          {stats.accounts.map((a) => {
+          {list.rows.map((a) => {
             const total = a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens;
             return (
-            <tr key={a.id}>
+            <tr key={a.id} className={a.enabled ? undefined : 'off'}>
               <td className="num">{a.priority}</td>
               <td>
                 <div className="acct-name">
                   <span>{a.name}</span>
-                  {a.id === stats.activeAccountId && <span className="badge active">active</span>}
+                  {a.id === activeAccountId && <span className="badge active">active</span>}
                   {a.proxy && <span className="badge muted mono" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
                 </div>
               </td>
+              {showOwner && <td>{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</td>}
               {showGroup && <td>{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
               <td>{planBadge(a)}</td>
               {a.type === 'API_KEY'
@@ -332,25 +465,49 @@ export function AccountsTable({ stats, groups, showGroup, canManage, onEdit, onT
                   {healthBadge(a)}{creditsBadge(a)}{graceBadge(a)}
                   {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title="Lent to the shared pool">shared until {new Date(a.sharedUntil).toLocaleString()}</span>}
                 </div>
+                <FreshnessNote a={a} now={now} />
               </td>
               {canManage && (
                 <td>
-                  <div className="row" style={{ alignItems: 'center' }}>
+                  <div className="row acct-actions">
                     <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} />
                     {onShare && <ShareControl a={a} onShare={(u) => onShare(a, u)} />}
                     <button className="sm ghost" onClick={() => onEdit(a)}>Edit</button>
-                    <button className="sm ghost" onClick={() => onRefreshOne(a)} title="Refresh limits">↻</button>
+                    {canRefreshNow(a, now)
+                      ? <button className="sm ghost" onClick={() => onRefreshOne(a)} title="Refresh limits" aria-label={`Refresh limits of ${a.name}`}>↻</button>
+                      : <span className="refresh-slot" title="Limits were read less than a minute ago" />}
                     <button className="sm danger" onClick={() => onDelete(a)}>Delete</button>
                   </div>
                 </td>
               )}
             </tr>
           ); })}
-          {stats.accounts.length === 0 && <tr><td colSpan={cols} className="hint">No accounts yet.</td></tr>}
+          {accounts.length === 0 && <tr><td colSpan={cols} className="hint">{emptyText}</td></tr>}
+          {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="hint">No account matches.</td></tr>}
         </tbody>
       </table>
       {hover && <TokenTooltip h={hover} />}
     </div>
+    <Pager page={list.page} pages={list.pages} onPage={list.setPage} />
+    </>
+  );
+}
+
+/** Rough wall time of a background bulk probe: ~1s per account plus the server's pause between them. */
+export const bulkRefreshMs = (count: number) => count * 1750 + 3000;
+
+/** Confirmation before a bulk probe: it is a real request per subscription, so say how many. */
+export function RefreshAllConfirm({ count, onConfirm, onClose }: { count: number; onConfirm: () => void; onClose: () => void }) {
+  const noun = count === 1 ? 'account' : 'accounts';
+  return (
+    <Modal title="Refresh limits" onClose={onClose}
+      footer={<><button className="ghost" onClick={onClose}>Cancel</button>
+        <button disabled={count === 0} onClick={() => { onConfirm(); onClose(); }}>Probe {count} {noun}</button></>}>
+      <p style={{ marginTop: 0 }}><b>{count}</b> {noun} will be probed.</p>
+      <p className="hint">Each subscription gets a one-token request on its own credentials; API keys get a free key check.
+        They run one at a time with a short pause in between, in the background — the table fills in as readings arrive.
+        Limits also refresh on their own with live traffic and every ~30 minutes.</p>
+    </Modal>
   );
 }
 
@@ -445,8 +602,7 @@ interface ApiFieldsState { mode: ApiKeyMode; baseUrl: string; authStyle: ApiAuth
 /** Request profile + custom upstream for an API key. */
 function ApiFields({ v, onChange }: { v: ApiFieldsState; onChange: (v: ApiFieldsState) => void }) {
   return (
-    <fieldset className="form-section">
-      <legend>Upstream</legend>
+    <div>
       <label className="field"><span>Base URL <small className="hint">— empty = api.anthropic.com</small></span>
         <input className="mono" value={v.baseUrl} onChange={(e) => onChange({ ...v, baseUrl: e.target.value })}
           placeholder="https://other-proxy.example.com/gateway" />
@@ -465,7 +621,7 @@ function ApiFields({ v, onChange }: { v: ApiFieldsState; onChange: (v: ApiFields
           options={(['CLAUDE_CODE', 'AGENT_SDK', 'ANTHROPIC_API'] as ApiKeyMode[]).map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
         <small className="hint field-note">{MODE_HINT[v.mode]}</small>
       </div>
-    </fieldset>
+    </div>
   );
 }
 
@@ -490,8 +646,7 @@ function proxyBody(p: ProxyState, stored?: AccountProxyDto | null) {
 function ProxyFields({ v, stored, onChange }: { v: ProxyState; stored?: AccountProxyDto | null; onChange: (v: ProxyState) => void }) {
   const set = (patch: Partial<ProxyState>) => onChange({ ...v, ...patch });
   return (
-    <fieldset className="form-section">
-      <legend>Outbound proxy</legend>
+    <div>
       <div className="field">
         <Segmented<ProxyType> value={v.type}
           onChange={(type) => set({ type, port: v.port && v.type !== 'NONE' ? v.port : DEFAULT_PORT[type] })}
@@ -521,11 +676,43 @@ function ProxyFields({ v, stored, onChange }: { v: ProxyState; stored?: AccountP
           )}
         </>
       )}
-    </fieldset>
+    </div>
   );
 }
 
-/* ---------------------------------------------------------------- edit modal */
+/** Pure: which wizard steps an account type gets. Only API keys have an upstream to configure. */
+export function accountStepSkips(isApi: boolean): Record<'upstream', boolean> {
+  return { upstream: !isApi };
+}
+
+/** Client-side checks that would otherwise come back as a 400 after the last step. */
+export function baseUrlProblem(url: string): string | null {
+  const u = url.trim();
+  if (!u) return null;
+  return /^https?:\/\/[^/\s]+/i.test(u) ? null : 'Base URL must be an http(s):// URL';
+}
+export function proxyProblem(p: { type: ProxyType; host: string; port: number }): string | null {
+  if (p.type === 'NONE') return null;
+  if (!p.host.trim()) return 'Proxy host is required';
+  if (!(p.port >= 1 && p.port <= 65535)) return 'Proxy port must be 1–65535';
+  return null;
+}
+
+function proxySummary(p: ProxyState): string {
+  return p.type === 'NONE' ? 'direct' : `${p.type === 'SOCKS5' ? 'SOCKS5' : 'HTTP'} ${p.host || '?'}:${p.port}${p.username ? ` (user ${p.username})` : ''}`;
+}
+
+function Review({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="review">
+      {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+    </dl>
+  );
+}
+
+/* ---------------------------------------------------------------- edit modal
+   The same sections as the add wizard, laid out all at once by default: an edit is usually one
+   field, and paging through steps to reach it would be busywork. */
 
 export function AccountEditModal({ a, groups, scope, update, accountApi, onClose, onSaved }: {
   a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update']; accountApi?: AccountApi;
@@ -599,65 +786,96 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
   }
   // The device id only reaches upstream inside Claude Code's metadata, which an API-profile key strips.
   const showDevice = !isApi || apiFields.mode !== 'ANTHROPIC_API';
+  const skips = accountStepSkips(isApi);
+
+  const steps: WizardStep[] = [
+    {
+      key: 'account', title: 'Account',
+      invalid: name.trim() ? null : 'The account needs a name',
+      content: (
+        <>
+          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <p className="hint">Type <b>{isApi ? 'API key' : a.type.toLowerCase()}</b>{a.ownerName ? <> · owned by <b>{a.ownerName}</b></> : null} · created {new Date(a.createdAt).toLocaleString()}</p>
+          {!isApi && accountApi && (
+            <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
+              {!reauth
+                ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
+                : <>
+                    <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
+                    <div className="row">
+                      <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
+                      <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
+                    </div>
+                  </>}
+            </div>
+          )}
+          <details className="form-advanced">
+            <summary>Identity</summary>
+            {showDevice && (
+              <label className="field"><span>Device ID (per-account fingerprint sent in request body)</span>
+                <div className="row"><input className="mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} placeholder="64 hex chars" /><button className="ghost sm" onClick={regen} type="button">Regenerate</button></div>
+              </label>
+            )}
+            {!isApi && (
+              <label className="field"><span>Account UUID (Anthropic account sent in request metadata)<br /><small className="hint">Filled in at login or from the profile; set by hand for tokens without the profile scope.</small></span>
+                <input className="mono" value={accountUuid} onChange={(e) => setAccountUuid(e.target.value)} placeholder="not known yet" />
+              </label>
+            )}
+          </details>
+        </>
+      ),
+    },
+    {
+      key: 'routing', title: 'Routing',
+      content: (
+        <>
+          <div className="grid2">
+            <label className="field"><span>Priority (lower = used first)</span><NumberInput value={prio} onChange={(v) => setPrio(Math.trunc(v))} allowNegative /></label>
+            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={group} groups={groups} onChange={setGroup} /></label>}
+            {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thrPct} onChange={setThrPct} min={0} max={100} /></label>}
+          </div>
+          {!isApi && (
+            <>
+              <KindField value={kind} onChange={setKind} />
+              <label className="field switch-field">
+                <span>Over-threshold fallback<br /><small className="hint">Keep using this account past its threshold when every account is saturated. Off by default.</small></span>
+                <Switch checked={overThreshold} onChange={setOverThreshold} />
+              </label>
+            </>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'upstream', title: 'Upstream', skip: skips.upstream,
+      invalid: baseUrlProblem(apiFields.baseUrl),
+      content: <ApiFields v={apiFields} onChange={setApiFields} />,
+    },
+    {
+      key: 'proxy', title: 'Outbound proxy',
+      invalid: proxyProblem(proxy),
+      content: <ProxyFields v={proxy} stored={a.proxy} onChange={setProxy} />,
+    },
+  ];
 
   return (
-    <Modal title={`Edit ${a.name}`} onClose={onClose} width={600}
-      footer={<><button className="ghost" onClick={onClose}>Cancel</button><button disabled={busy} onClick={save}>{busy ? '…' : 'Save'}</button></>}>
-      <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <div className="grid2">
-        <label className="field"><span>Priority (lower = used first)</span><NumberInput value={prio} onChange={(v) => setPrio(Math.trunc(v))} allowNegative /></label>
-        {isGlobal && <label className="field"><span>Group</span><GroupSelect value={group} groups={groups} onChange={setGroup} /></label>}
-        {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thrPct} onChange={setThrPct} min={0} max={100} /></label>}
-      </div>
-      {isApi ? <ApiFields v={apiFields} onChange={setApiFields} /> : (
-        <>
-          <KindField value={kind} onChange={setKind} />
-          <label className="field switch-field">
-            <span>Over-threshold fallback<br /><small className="hint">Keep using this account past its threshold when every account is saturated. Off by default.</small></span>
-            <Switch checked={overThreshold} onChange={setOverThreshold} />
-          </label>
-        </>
-      )}
-      <ProxyFields v={proxy} stored={a.proxy} onChange={setProxy} />
-      <details className="form-advanced">
-        <summary>Identity</summary>
-        {showDevice && (
-          <label className="field"><span>Device ID (per-account fingerprint sent in request body)</span>
-            <div className="row"><input className="mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} placeholder="64 hex chars" /><button className="ghost sm" onClick={regen} type="button">Regenerate</button></div>
-          </label>
-        )}
-        {!isApi && (
-          <label className="field"><span>Account UUID (Anthropic account sent in request metadata)<br /><small className="hint">Filled in at login or from the profile; set by hand for tokens without the profile scope.</small></span>
-            <input className="mono" value={accountUuid} onChange={(e) => setAccountUuid(e.target.value)} placeholder="not known yet" />
-          </label>
-        )}
-      </details>
-      {!isApi && accountApi && (
-        <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
-          {!reauth
-            ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
-            : <>
-                <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
-                <div className="row">
-                  <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
-                  <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
-                </div>
-              </>}
-        </div>
-      )}
-      <p className="hint">Type <b>{a.type === 'API_KEY' ? 'API key' : a.type.toLowerCase()}</b> · created {new Date(a.createdAt).toLocaleString()}</p>
-      {err && <div className="err">{err}</div>}
+    <Modal title={`Edit ${a.name}`} onClose={onClose} width={640}>
+      <Wizard steps={steps} initialMode="all" finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
+      {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
     </Modal>
   );
 }
 
-/* ---------------------------------------------------------------- add modal (unified) */
+/* ---------------------------------------------------------------- add wizard */
+
+export type AddMethod = 'oauth' | 'apikey' | 'tokens';
+const METHOD_LABEL: Record<AddMethod, string> = { oauth: 'Login with Claude', apikey: 'API key', tokens: 'OAuth tokens' };
 
 export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: {
   scope: Scope; groups: GroupDto[]; accountApi: AccountApi; onClose: () => void; onDone: (s: PoolStats) => void;
 }) {
   const isGlobal = scope === 'global';
-  const [method, setMethod] = useState<'cred' | 'oauth'>('cred');
+  const [method, setMethod] = useState<AddMethod>('oauth');
   // common config
   const [name, setName] = useState('');
   const [groupId, setGroupId] = useState<number | null>(null);
@@ -666,7 +884,6 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
   const [kind, setKind] = useState<AccountKind>('MAX');
   const [proxy, setProxy] = useState<ProxyState>(proxyState(null));
   // credential fields
-  const [type, setType] = useState('API_KEY');
   const [apiFields, setApiFields] = useState<ApiFieldsState>({ mode: 'CLAUDE_CODE', baseUrl: '', authStyle: 'X_API_KEY' });
   const [apiKey, setApiKey] = useState('');
   const [accessToken, setAccessToken] = useState('');
@@ -678,18 +895,20 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const isApi = method === 'apikey';
   const groupBody = () => (isGlobal ? { groupId } : {});
-  const isApi = method === 'cred' && type === 'API_KEY';
+  // without a refresh token the account cannot renew itself: that is what OAUTH_STATIC means
+  const tokenType = refreshToken.trim() ? 'OAUTH' : 'OAUTH_STATIC';
 
   async function submitCred() {
     setBusy(true); setErr(null);
     try {
-      const body: any = { name, type, priority, proxy: proxyBody(proxy), ...groupBody() };
-      if (type === 'API_KEY') {
+      const body: any = { name, type: isApi ? 'API_KEY' : tokenType, priority, proxy: proxyBody(proxy), ...groupBody() };
+      if (isApi) {
         Object.assign(body, { apiKey, apiKeyMode: apiFields.mode, baseUrl: apiFields.baseUrl.trim() || undefined, apiAuthStyle: apiFields.authStyle });
       } else {
         Object.assign(body, { accessToken, threshold: thresholdPct / 100, kind });
-        if (refreshToken) body.refreshToken = refreshToken;
+        if (refreshToken.trim()) body.refreshToken = refreshToken.trim();
       }
       onDone(await accountApi.create(body));
       onClose();
@@ -697,7 +916,7 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
   }
   async function startOauth() {
     setErr(null);
-    try { const r = await accountApi.oauthStart(); setOauthState(r.state); setOauthUrl(r.authorizeUrl); window.open(r.authorizeUrl, '_blank'); }
+    try { const r = await accountApi.oauthStart(); setOauthState(r.state); setOauthUrl(r.authorizeUrl); setCode(''); window.open(r.authorizeUrl, '_blank'); }
     catch (e: any) { setErr(e.message); }
   }
   async function completeOauth() {
@@ -705,69 +924,120 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
     try {
       onDone(await accountApi.oauthComplete({ state: oauthState, code, name, priority, threshold: thresholdPct / 100, kind, proxy: proxyBody(proxy), ...groupBody() }));
       onClose();
-    } catch (e: any) { setErr(e.message); setBusy(false); }
+    } catch (e: any) {
+      // the state is single-use server-side: a failed exchange needs a fresh sign-in
+      setOauthState(null); setOauthUrl(null); setCode('');
+      setErr(`${e.message} — start the sign-in again on the Account step.`);
+      setBusy(false);
+    }
   }
 
-  const footer = method === 'cred'
-    ? <><button className="ghost" onClick={onClose}>Cancel</button><button disabled={busy} onClick={submitCred}>{busy ? '…' : 'Add account'}</button></>
-    : !oauthState
-      ? <><button className="ghost" onClick={onClose}>Cancel</button><button onClick={startOauth}>Start OAuth login</button></>
-      : <><button className="ghost" onClick={onClose}>Cancel</button><button disabled={busy} onClick={completeOauth}>{busy ? '…' : 'Complete & add'}</button></>;
+  const credentialProblem = !name.trim() ? 'Name the account'
+    : method === 'apikey' ? (apiKey.trim() ? null : 'Paste the API key')
+    : method === 'tokens' ? (accessToken.trim() ? null : 'Paste the access token')
+    : !oauthState ? 'Sign in with Claude first'
+    : code.trim() ? null : 'Paste the authorization code';
+  const skips = accountStepSkips(isApi);
+  const groupLabel = groupId == null ? 'ungrouped' : groups.find((g) => g.id === groupId)?.name ?? `#${groupId}`;
+
+  const steps: WizardStep[] = [
+    {
+      key: 'account', title: 'Account',
+      hint: 'How this account authenticates upstream, and what to call it.',
+      invalid: credentialProblem,
+      content: (
+        <>
+          <div className="field">
+            <Segmented<AddMethod> value={method} onChange={(m) => { setMethod(m); setErr(null); }}
+              options={(['oauth', 'apikey', 'tokens'] as AddMethod[]).map((m) => ({ value: m, label: METHOD_LABEL[m] }))} />
+          </div>
+          <label className="field"><span>Name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)}
+              placeholder={isApi ? 'e.g. console-key-1' : 'e.g. max-account-1'} />
+          </label>
+          {method === 'oauth' && (
+            !oauthState ? (
+              <div className="field">
+                <p className="hint" style={{ marginTop: 0 }}>Runs the same OAuth flow as the Claude Code client: a tab opens, you approve, and paste the code back here. The account is created on the last step.</p>
+                <button type="button" onClick={startOauth}>Open Claude sign-in</button>
+              </div>
+            ) : (
+              <>
+                <p className="hint">If the tab didn't open: <a href={oauthUrl!} target="_blank" rel="noreferrer">open the authorize page</a>. The code is short-lived — finish the remaining steps without a long pause.</p>
+                <label className="field"><span>Authorization code</span>
+                  <div className="row">
+                    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="paste code (or code#state)" />
+                    <button type="button" className="ghost sm" onClick={startOauth}>Restart</button>
+                  </div>
+                </label>
+              </>
+            )
+          )}
+          {method === 'apikey' && (
+            <label className="field"><span>API key / token</span>
+              <input className="mono" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-ant-api03-… or another proxy's token" autoComplete="off" />
+            </label>
+          )}
+          {method === 'tokens' && (
+            <>
+              <label className="field"><span>Access token</span><input className="mono" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="sk-ant-oat01-…" autoComplete="off" /></label>
+              <label className="field"><span>Refresh token <small className="hint">optional — without it the account can't renew itself</small></span>
+                <input className="mono" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} placeholder="sk-ant-ort01-…" autoComplete="off" />
+              </label>
+            </>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'routing', title: 'Routing',
+      hint: isApi ? 'Where the key sits in the rotation.' : 'Plan size and where the account sits in the rotation.',
+      content: (
+        <>
+          {!isApi && <KindField value={kind} onChange={setKind} />}
+          <div className="grid2">
+            <label className="field"><span>Priority (lower = used first)</span><NumberInput value={priority} onChange={(v) => setPriority(Math.trunc(v))} allowNegative /></label>
+            {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thresholdPct} onChange={setThresholdPct} min={0} max={100} /></label>}
+            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={groupId} groups={groups} onChange={setGroupId} /></label>}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'upstream', title: 'Upstream', skip: skips.upstream,
+      hint: 'Where the key is sent and how requests are shaped.',
+      invalid: baseUrlProblem(apiFields.baseUrl),
+      content: <ApiFields v={apiFields} onChange={setApiFields} />,
+    },
+    {
+      key: 'proxy', title: 'Outbound proxy',
+      invalid: proxyProblem(proxy),
+      content: <ProxyFields v={proxy} onChange={setProxy} />,
+    },
+    {
+      key: 'review', title: 'Review',
+      content: (
+        <Review rows={[
+          ['Method', METHOD_LABEL[method] + (method === 'tokens' ? ` (${tokenType === 'OAUTH' ? 'auto-refresh' : 'access only'})` : '')],
+          ['Name', name || <span className="hint">—</span>],
+          ...(isApi ? [] : [['Plan', KIND_LABEL[kind]] as [string, ReactNode], ['Threshold', `${thresholdPct}%`] as [string, ReactNode]]),
+          ['Priority', String(priority)],
+          ...(isGlobal ? [['Group', groupLabel] as [string, ReactNode]] : []),
+          ...(isApi ? [
+            ['Upstream', <span className="mono">{hostOf(apiFields.baseUrl.trim()) ?? 'api.anthropic.com'}</span>] as [string, ReactNode],
+            ['Profile', `${MODE_LABEL[apiFields.mode]} · ${apiFields.authStyle === 'BEARER' ? 'bearer' : 'x-api-key'}`] as [string, ReactNode],
+          ] : []),
+          ['Proxy', proxySummary(proxy)],
+        ]} />
+      ),
+    },
+  ];
 
   return (
-    <Modal title={isGlobal ? 'Add account' : 'Add my account'} onClose={onClose} footer={footer} width={600}>
-      <div style={{ marginBottom: 14 }}>
-        <Segmented<'cred' | 'oauth'> value={method} onChange={(m) => { setMethod(m); setErr(null); }} options={[
-          { value: 'cred', label: 'By credential' },
-          { value: 'oauth', label: 'Login with Claude' },
-        ]} />
-      </div>
-
-      {method === 'cred' ? (
-        <>
-          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder={isApi ? 'e.g. console-key-1' : 'e.g. max-account-1'} /></label>
-          <div className="grid2">
-            <label className="field"><span>Type</span>
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                <option value="API_KEY">API key / token</option>
-                <option value="OAUTH">OAuth (access + refresh)</option>
-                <option value="OAUTH_STATIC">OAuth (access only)</option>
-              </select>
-            </label>
-            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={groupId} groups={groups} onChange={setGroupId} /></label>}
-            <label className="field"><span>Priority (lower = first)</span><NumberInput value={priority} onChange={(v) => setPriority(Math.trunc(v))} allowNegative /></label>
-            {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thresholdPct} onChange={setThresholdPct} min={0} max={100} /></label>}
-          </div>
-          {isApi
-            ? <>
-                <label className="field"><span>API key / token</span><input className="mono" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-ant-api03-… or another proxy's token" autoComplete="off" /></label>
-                <ApiFields v={apiFields} onChange={setApiFields} />
-              </>
-            : <>
-                <KindField value={kind} onChange={setKind} />
-                <label className="field"><span>Access token</span><input className="mono" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="sk-ant-oat01-…" /></label>
-                {type === 'OAUTH' && <label className="field"><span>Refresh token</span><input className="mono" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} placeholder="sk-ant-ort01-…" /></label>}
-              </>}
-          <ProxyFields v={proxy} onChange={setProxy} />
-        </>
-      ) : (
-        <>
-          {!oauthState ? (
-            <p className="hint">Starts the same OAuth flow the Claude Code client uses. A tab opens; authorize, then paste the code back here.</p>
-          ) : (
-            <p className="hint">If the tab didn't open: <a href={oauthUrl!} target="_blank" rel="noreferrer">open authorize URL</a>. After approving, paste the returned code.</p>
-          )}
-          <label className="field"><span>Account name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. max-oauth-1" /></label>
-          <div className="grid2">
-            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={groupId} groups={groups} onChange={setGroupId} /></label>}
-            <label className="field"><span>Priority</span><NumberInput value={priority} onChange={(v) => setPriority(Math.trunc(v))} allowNegative /></label>
-          </div>
-          <KindField value={kind} onChange={setKind} />
-          <ProxyFields v={proxy} onChange={setProxy} />
-          {oauthState && <label className="field"><span>Authorization code</span><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="paste code (or code#state)" /></label>}
-        </>
-      )}
-      {err && <div className="err">{err}</div>}
+    <Modal title={isGlobal ? 'Add account' : 'Add my account'} onClose={onClose} width={640}>
+      <Wizard steps={steps} finishLabel={method === 'oauth' ? 'Complete & add' : 'Add account'} busy={busy}
+        onFinish={method === 'oauth' ? completeOauth : submitCred} onCancel={onClose} />
+      {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
     </Modal>
   );
 }

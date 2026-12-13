@@ -37,7 +37,7 @@ describe('Dashboard permissions', () => {
     expect(await screen.findByText('No shared accounts with quota windows.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Statistics' })).toBeNull();
     expect(window.location.pathname).toBe('/dashboard');
-    expect(screen.queryByRole('heading', { name: 'Accounts by priority' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Shared accounts' })).toBeNull();
   });
   it('does not load or expose account resources to an attribution-only viewer', async () => {
     vi.useFakeTimers();
@@ -48,7 +48,7 @@ describe('Dashboard permissions', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     vi.useRealTimers();
     expect(fetcher.mock.calls.filter(([url]) => /^\/api\/(accounts|groups)/.test(url))).toEqual([]);
-    expect(screen.queryByRole('heading', { name: 'Accounts by priority' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Shared accounts' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Refresh limits/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Add account|Edit groups/ })).toBeNull();
   });
@@ -57,7 +57,7 @@ describe('Dashboard permissions', () => {
     vi.stubGlobal('fetch', fetcher);
     render(<Dashboard user={viewer(['ACCOUNTS_VIEW'])} />);
     await screen.findByText('Accounts healthy');
-    expect(screen.getByRole('heading', { name: 'Accounts by priority' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Shared accounts' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Refresh limits/ })).toBeTruthy();
     expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(['/api/accounts', '/api/groups']);
     expect(screen.queryByRole('region', { name: 'Window attribution' })).toBeNull();
@@ -77,7 +77,7 @@ describe('Dashboard permissions', () => {
     render(<Dashboard user={viewer(['ACCOUNTS_VIEW', 'STATS_VIEW_WINDOW_ATTRIBUTION'])} />);
     const card = await screen.findByText('Accounts healthy');
     const attribution = screen.getByRole('region', { name: 'Window attribution' });
-    const accounts = screen.getByRole('heading', { name: 'Accounts by priority' });
+    const accounts = screen.getByRole('heading', { name: 'Shared accounts' });
     expect(card.compareDocumentPosition(attribution) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(attribution.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((await screen.findByRole('alert')).textContent).toContain('attribution offline');

@@ -1020,3 +1020,29 @@ details.form-advanced > summary { cursor: pointer; color: var(--muted); font-siz
 .list-search:focus-within { border-color: var(--accent); }
 .pager { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 0; }
 .list-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* ---- account tables (big pools) ---- */
+.acct-toolbar .chip-group { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.acct-toolbar .chip { padding: 4px 10px; }
+/* a bounded scroll box, so the sticky header has something to stick to */
+.tablewrap.acct-wrap { max-height: min(74vh, 960px); overflow: auto; }
+table.acct-table th, table.acct-table td { padding: 7px 12px; }
+table.acct-table tr.off td { opacity: .62; }
+table.acct-table tr.off td:last-child { opacity: 1; }
+table.acct-table .win { min-width: 150px; }
+.acct-actions { align-items: center; gap: 6px; flex-wrap: nowrap; }
+/* keeps the row from shifting when the ↻ hides during its one-minute cooldown */
+.acct-actions .refresh-slot { display: inline-block; width: 30px; }
+.freshness { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; cursor: default; }
+.freshness .hint { font-size: 11px; }
+.fresh-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
+.fresh-dot.fresh { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent); }
+.fresh-dot.recent { background: var(--faint); }
+.fresh-dot.stale, .fresh-dot.never { background: var(--warn); }
+
+/* ---- wizard review ---- */
+dl.review { margin: 0; display: grid; gap: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
+dl.review > div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--border); }
+dl.review > div:first-child { border-top: 0; }
+dl.review dt { color: var(--muted); font-size: 12px; }
+dl.review dd { margin: 0; overflow-wrap: anywhere; }

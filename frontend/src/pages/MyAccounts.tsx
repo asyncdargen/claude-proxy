@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { AccountDto, api, has, PoolStats, UserDto } from '../api';
-import { AccountEditModal, AccountsTable, AddAccountModal, PoolCards, personalAccountApi } from '../accounts';
+import { AccountEditModal, AccountsTable, AddAccountModal, PoolCards, personalAccountApi, RefreshAllConfirm, bulkRefreshMs } from '../accounts';
 import { Segmented } from '../ui';
 import { SkeletonCards, SkeletonTable } from '../Skeleton';
+
 
 export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange: (u: UserDto) => void }) {
   const [stats, setStats] = useState<PoolStats | null>(null);
   const [globalStats, setGlobalStats] = useState<PoolStats | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [confirmRefresh, setConfirmRefresh] = useState(false);
   const [editing, setEditing] = useState<AccountDto | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -30,10 +32,23 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
     return () => clearInterval(t);
   }, [canUseGlobal]);
 
+  // The server probes in the background, one account at a time. This page doesn't poll, so it
+  // re-reads its accounts while the run should still be going.
   async function refreshAll() {
+    const n = stats?.accounts.length ?? 0;
     setRefreshing(true);
-    try { setStats(await api.refreshMyAll()); } catch (e: any) { setErr(e.message); } finally { setRefreshing(false); }
+    try { setStats(await api.refreshMyAll()); setRefreshUntil(Date.now() + bulkRefreshMs(n)); }
+    catch (e: any) { setShareErr(e.message); setRefreshing(false); }
   }
+  const [refreshUntil, setRefreshUntil] = useState(0);
+  useEffect(() => {
+    if (!refreshUntil) return;
+    const t = setInterval(() => {
+      load();
+      if (Date.now() >= refreshUntil) { setRefreshUntil(0); setRefreshing(false); }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [refreshUntil]);
   async function setOrder(preferGlobal: boolean) {
     try { onUserChange(await api.setAccountOrder(preferGlobal)); } catch (e: any) { setErr(e.message); }
   }
@@ -66,7 +81,7 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
               options={[{ value: 'personal', label: 'Personal' }, { value: 'global', label: 'Global pool' }]} />
           </label>
           <button onClick={() => setAdding(true)}>+ Add account</button>
-          <button className="ghost" disabled={refreshing} onClick={refreshAll}>{refreshing ? 'Refreshing…' : '↻ Refresh limits'}</button>
+          <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? 'Refreshing…' : '↻ Refresh limits'}</button>
         </div>
       </div>
 
@@ -75,9 +90,13 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
           {shareErr && <div className="err" role="alert">{shareErr}</div>}
           <PoolCards stats={stats} scope="personal" shared={canUseGlobal ? globalStats : null} />
           <h2>Accounts by priority</h2>
-          <AccountsTable stats={stats} groups={[]} showGroup={false} canManage
+          <AccountsTable accounts={stats.accounts} activeAccountId={stats.activeAccountId} groups={[]} showGroup={false} canManage
             onEdit={setEditing} onToggle={toggle} onDelete={del} onRefreshOne={refreshOne} onShare={share} />
         </>
+      )}
+
+      {confirmRefresh && stats && (
+        <RefreshAllConfirm count={stats.accounts.length} onConfirm={refreshAll} onClose={() => setConfirmRefresh(false)} />
       )}
 
       {editing && (
