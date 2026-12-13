@@ -122,7 +122,38 @@ object ModelOverrides : Table("model_overrides") {
 object Roles : Table("roles") {
     val id = integer("id").autoIncrement()
     val name = varchar("name", 64).uniqueIndex()
+    val description = varchar("description", 512).default("")
+    // ordering between a user's roles: the highest-ranked role that defines a limit supplies it.
+    // "role_rank", not "rank" — RANK is a window function name in Postgres.
+    val rank = integer("role_rank").default(0)
+    // true = the role may route through every account group (like ADMIN, without the other powers)
+    val allGroups = bool("all_groups").default(false)
+    // per-day USD limits this role contributes; null = this role sets none (a parent's may apply)
+    val dailyCostLimit = double("daily_cost_limit").nullable()
+    val dailyRoutingCostLimit = double("daily_routing_cost_limit").nullable()
+    val dailyChatCostLimit = double("daily_chat_cost_limit").nullable()
     override val primaryKey = PrimaryKey(id)
+}
+
+/** Role inheritance: [roleId] gets everything [parentId] has. Multiple parents, no cycles (checked on write). */
+object RoleParents : Table("role_parents") {
+    val roleId = integer("role_id").references(Roles.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    val parentId = integer("parent_id").references(Roles.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    override val primaryKey = PrimaryKey(roleId, parentId)
+}
+
+/** Account groups a role may route through (on top of ungrouped accounts). */
+object RoleGroupAccess : Table("role_group_access") {
+    val roleId = integer("role_id").references(Roles.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    val groupId = integer("group_id").references(AccountGroups.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    override val primaryKey = PrimaryKey(roleId, groupId)
+}
+
+/** Permissions granted to one user directly, on top of their roles. */
+object UserPermissions : Table("user_permissions") {
+    val userId = integer("user_id").references(Users.id, onDelete = org.jetbrains.exposed.sql.ReferenceOption.CASCADE)
+    val permission = varchar("permission", 64)
+    override val primaryKey = PrimaryKey(userId, permission)
 }
 
 object RolePermissions : Table("role_permissions") {
@@ -493,7 +524,7 @@ object OAuthAddSessions : Table("oauth_add_sessions") {
 
 val ALL_TABLES = arrayOf(
     Users, UserIdentities, Settings, ModelPrices, ModelPriceBase, ModelsLive, ModelOverrides, Roles, RolePermissions, UserRoles, ProxyTokens, RoutingTokens,
-    AccountGroups, UserGroupAccess,
+    AccountGroups, UserGroupAccess, RoleParents, RoleGroupAccess, UserPermissions,
     Accounts, AccountSecrets, AccountLimits, UsageEvents, UsageHourly, McpToolCalls, WindowSnapshots,
     OAuthAddSessions, SessionOwners, SessionMap,
     Chats, ChatMessages, ChatAttachments, ChatMemories, ChatSettings,

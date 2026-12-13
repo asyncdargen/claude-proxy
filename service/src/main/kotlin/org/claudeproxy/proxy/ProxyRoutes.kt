@@ -65,8 +65,9 @@ class ProxyEngine(
         }
         val userId = auth.userId
         val tokenId = auth.tokenId
-        val perms = UserRepo.permissionsOf(userId)
-        if (Permission.PROXY_USE !in perms) {
+        val access = org.claudeproxy.access.Access.of(userId)
+        val perms = access?.permissions ?: emptySet()
+        if (access == null || Permission.PROXY_USE !in perms) {
             call.respond(HttpStatusCode.Forbidden, ProxyError(ProxyErrorBody("permission_error", "Token lacks proxy.use")))
             return
         }
@@ -74,11 +75,11 @@ class ProxyEngine(
 
         // Admins may use any account; others are scoped to their granted groups
         // (ungrouped accounts are always available).
-        val allowedGroups: Set<Int>? = if (Permission.ADMIN in perms) null else UserRepo.allowedGroupsOf(userId)
+        val allowedGroups: Set<Int>? = access.allowedGroups
         // Routing order preference: try the global pool before personal accounts, or vice versa (default).
         val personalFirst = !UserRepo.preferGlobalPoolOf(userId)
         // Routing through the shared pool requires POOL_GLOBAL_USE (admins always allowed).
-        val allowGlobal = Permission.ADMIN in perms || Permission.POOL_GLOBAL_USE in perms
+        val allowGlobal = access.allowGlobal
 
         val bodyBytes = runCatching { call.receive<ByteArray>() }
             .onFailure { log.warn("body read failed for {}: {}", call.request.uri, it.toString()) }
@@ -98,7 +99,7 @@ class ProxyEngine(
         // Per-user daily spend limit in USD. Personal-account usage is the user's own quota
         // and does not count toward this shared-pool limit. When the shared limit is reached
         // the user may still route through their own personal accounts (their own quota).
-        val costLimit = UserRepo.dailyLimitOf(userId)
+        val costLimit = access.limit(org.claudeproxy.access.LimitKind.PROXY)
         // Only proxy-datapath spend counts toward the proxy daily limit; routing has its own limit.
         val usedCost = if (costLimit != null) UsageRepo.userTotals(userId, UserRepo.startOfUtcDay(), globalOnly = true, source = "proxy").cost else 0.0
         val overLimit = costLimit != null && usedCost >= costLimit

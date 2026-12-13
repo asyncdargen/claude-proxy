@@ -16,6 +16,11 @@ export interface UserDto {
   preferGlobalPool: boolean;
   // admin-set; only used to link a first SSO login
   email?: string | null;
+  // role system: direct grants, groups reachable overall (null = all), the user's own limit overrides.
+  // dailyCostLimit & co. above are the EFFECTIVE limits.
+  extraPermissions?: string[];
+  effectiveGroups?: number[] | null;
+  individualLimits?: RoleLimits;
   ssoLinked?: boolean;
   todayCost: number;
   todayRoutingCost: number;
@@ -253,7 +258,48 @@ export interface ProxyTokenDto {
 export interface RoleDto {
   id: number;
   name: string;
+  /** The role's own permissions; inherited ones are in `effective`. */
   permissions: string[];
+  description?: string;
+  rank?: number;
+  parents?: number[];
+  allGroups?: boolean;
+  groups?: number[];
+  limits?: RoleLimits;
+  userCount?: number;
+  effective?: RoleEffective | null;
+}
+
+/** Per-day USD limits; null = none from this layer. */
+export interface RoleLimits {
+  dailyCostLimit: number | null;
+  dailyRoutingCostLimit: number | null;
+  dailyChatCostLimit: number | null;
+}
+
+/** A role after inheritance; `from` names the role (itself or an ancestor) supplying each value. */
+export interface RoleEffective {
+  permissions: { permission: string; from: string }[];
+  groups: { groupId: number; from: string }[];
+  allGroupsFrom?: string | null;
+  limits: { kind: LimitKindKey; value: number; from: string }[];
+}
+
+export type LimitKindKey = 'proxy' | 'routing' | 'chat';
+
+/** One permission as the editor shows it (served by the backend, never hardcoded). */
+export interface PermissionInfo { name: string; label: string; description: string; category: string }
+
+export interface EffectiveAccessDto {
+  userId: number;
+  enabled: boolean;
+  roles: { id: number; name: string; rank: number }[];
+  permissions: { permission: string; sources: string[] }[];
+  admin: boolean;
+  allGroups: boolean;
+  allGroupsSource?: string | null;
+  groups: { groupId: number; sources: string[] }[];
+  limits: { kind: LimitKindKey; value: number | null; source: 'user' | 'role' | 'none'; role?: string | null; via?: string | null }[];
 }
 
 /** Datapath filter for the stats views: undefined = every source. */
@@ -577,9 +623,11 @@ export const api = {
     req<{ userId: number; proxyTokensRevoked: number; routingTokensRevoked: number }>('POST', `/api/users/${id}/offboard`),
   unlinkUserSso: (id: number) => req<{ userId: number; identitiesUnlinked: number }>('DELETE', `/api/users/${id}/identities`),
 
-  roles: () => req<{ roles: RoleDto[]; allPermissions: string[] }>('GET', '/api/roles'),
-  createRole: (b: unknown) => req<unknown>('POST', '/api/roles', b),
-  updateRole: (id: number, b: unknown) => req<unknown>('PATCH', `/api/roles/${id}`, b),
+  roles: () => req<{ roles: RoleDto[]; allPermissions: string[]; catalog?: PermissionInfo[] }>('GET', '/api/roles'),
+  createRole: (b: unknown) => req<{ roles: RoleDto[] }>('POST', '/api/roles', b),
+  updateRole: (id: number, b: unknown) => req<{ roles: RoleDto[] }>('PATCH', `/api/roles/${id}`, b),
+  permissionCatalog: () => req<{ categories: string[]; permissions: PermissionInfo[] }>('GET', '/api/permissions'),
+  userAccess: (id: number) => req<EffectiveAccessDto>('GET', `/api/users/${id}/access`),
   deleteRole: (id: number) => req<unknown>('DELETE', `/api/roles/${id}`),
 
   tokens: () => req<ProxyTokenDto[]>('GET', '/api/proxy-tokens'),

@@ -56,8 +56,11 @@ object Db {
             migrateChatPermission()
             migrateWindowAttributionPermission()
             migrateAccountKind()
+            migrateRoleRanks()
             seedAdmin(config)
         }
+        // the role graph is cached process-wide; a (re)initialised database must not see another's
+        org.claudeproxy.repo.RoleRepo.invalidate()
         org.claudeproxy.repo.ModelPriceRepo.seedDefaults()
         log.info("Database ready ({})", if (config.databaseUrl.isNotBlank()) "PostgreSQL" else "SQLite ${config.dbPath}")
     }
@@ -79,13 +82,50 @@ object Db {
             val perms = (defaultsForRole + Permission.STATS_VIEW_WINDOW_ATTRIBUTION).distinct()
             val exists = Roles.select(Roles.id).where { Roles.name eq roleName }.any()
             if (exists) return@forEach
-            val roleId = Roles.insert { it[name] = roleName }[Roles.id]
+            val roleId = Roles.insert {
+                it[name] = roleName
+                it[rank] = BUILTIN_ROLE_RANKS[roleName] ?: 0
+                it[description] = BUILTIN_ROLE_DESCRIPTIONS[roleName].orEmpty()
+            }[Roles.id]
             perms.forEach { p ->
                 RolePermissions.insertIgnore {
                     it[RolePermissions.roleId] = roleId
                     it[permission] = p.name
                 }
             }
+        }
+    }
+
+    private val BUILTIN_ROLE_RANKS = mapOf("admin" to 100, "manager" to 50, "viewer" to 20, "user" to 10)
+    private val BUILTIN_ROLE_DESCRIPTIONS = mapOf(
+        "admin" to "Full access to everything.",
+        "manager" to "Manages shared accounts and sees all statistics.",
+        "viewer" to "Read-only view of accounts and statistics.",
+        "user" to "Uses the proxy, routing and chat with their own statistics.",
+    )
+
+    /**
+     * One-time rank + description for the built-in roles on databases that predate role ranks
+     * (the column arrives as 0 everywhere). Only rows still at the defaults are touched, and the
+     * marker makes it run once — a rank the admin changes later is theirs. Roles carry no limits or
+     * pools yet, so effective access is unchanged: the per-user limit columns and group grants
+     * keep applying as the users' individual overrides.
+     */
+    private fun migrateRoleRanks() {
+        val markerKey = "migrated:role_ranks"
+        if (Settings.selectAll().where { Settings.key eq markerKey }.any()) return
+        Roles.selectAll().forEach { row ->
+            val name = row[Roles.name]
+            val rk = BUILTIN_ROLE_RANKS[name] ?: return@forEach
+            if (row[Roles.rank] != 0 && row[Roles.description].isNotEmpty()) return@forEach
+            Roles.update({ Roles.id eq row[Roles.id] }) {
+                if (row[Roles.rank] == 0) it[rank] = rk
+                if (row[Roles.description].isEmpty()) it[description] = BUILTIN_ROLE_DESCRIPTIONS[name].orEmpty()
+            }
+        }
+        Settings.insert {
+            it[key] = markerKey
+            it[value] = Instant.now().toString()
         }
     }
 

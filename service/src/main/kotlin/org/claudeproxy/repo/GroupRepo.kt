@@ -36,9 +36,15 @@ object GroupRepo {
         AccountGroups.update({ AccountGroups.id eq id }) { it[AccountGroups.name] = name }
     }
 
-    fun delete(id: Int): Boolean = transaction {
-        // accounts.group_id is ON DELETE SET NULL; user access rows cascade.
-        UserGroupAccess.deleteWhere { groupId eq id }
-        AccountGroups.deleteWhere { AccountGroups.id eq id } > 0
+    fun delete(id: Int): Boolean {
+        val ok = transaction {
+            // accounts.group_id is ON DELETE SET NULL; user/role access rows cascade.
+            UserGroupAccess.deleteWhere { groupId eq id }
+            org.claudeproxy.db.RoleGroupAccess.deleteWhere { org.claudeproxy.db.RoleGroupAccess.groupId eq id }
+            AccountGroups.deleteWhere { AccountGroups.id eq id } > 0
+        }
+        // the cached role graph lists the group under every role that had it
+        RoleRepo.invalidate()
+        return ok
     }
 }

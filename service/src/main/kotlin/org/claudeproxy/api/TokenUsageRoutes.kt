@@ -145,11 +145,13 @@ fun Route.tokenUsageRoutes(pool: AccountPool, datapath: DatapathService) {
         if (required !in user.permissions) return@get call.respond(HttpStatusCode.Forbidden, MessageResponse("Missing permission"))
         val now = Instant.now()
         val source = if (routing) "routing" else "proxy"
-        val cap = if (routing) UserRepo.dailyRoutingLimitOf(user.id) else UserRepo.dailyLimitOf(user.id)
+        val access = org.claudeproxy.access.Access.of(user.id)
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, MessageResponse("Invalid API token"))
+        val cap = access.limit(if (routing) org.claudeproxy.access.LimitKind.ROUTING else org.claudeproxy.access.LimitKind.PROXY)
         val spent = datapath.cachedDailySpend(user.id, source)
         val exhausted = cap != null && spent >= cap
-        val groups = if (Permission.ADMIN in user.permissions) null else UserRepo.allowedGroupsOf(user.id)
-        val allowGlobal = Permission.ADMIN in user.permissions || Permission.POOL_GLOBAL_USE in user.permissions
+        val groups = access.allowedGroups
+        val allowGlobal = access.allowGlobal
         val (scope, eligible) = pool.quotaSnapshot(
             user.id, groups, !UserRepo.preferGlobalPoolOf(user.id), allowGlobal, exhausted, now,
         )

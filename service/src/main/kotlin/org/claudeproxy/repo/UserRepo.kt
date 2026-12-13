@@ -3,7 +3,9 @@ package org.claudeproxy.repo
 import org.claudeproxy.accounts.AccountRepo
 import org.claudeproxy.auth.Passwords
 import org.claudeproxy.cache.MemoryCache
-import org.claudeproxy.db.RolePermissions
+import org.claudeproxy.access.Access
+import org.claudeproxy.access.LimitKind
+import org.claudeproxy.db.UserPermissions
 import org.claudeproxy.db.Roles
 import org.claudeproxy.db.UserGroupAccess
 import org.claudeproxy.db.UserRoles
@@ -56,24 +58,30 @@ object UserRepo {
         return UserAuth(uid, row[Users.username], row[Users.enabled], permissionsOf(uid), row[Users.sessionVersion])
     }
 
-    fun permissionsOf(userId: Int): Set<Permission> = transaction {
-        // Cache eviction can race with an in-flight token lookup. Authorization must use live state.
-        if (Users.selectAll().where { (Users.id eq userId) and (Users.enabled eq true) }.empty()) {
-            return@transaction emptySet()
-        }
-        val roleIds = UserRoles.selectAll().where { UserRoles.userId eq userId }.map { it[UserRoles.roleId] }
-        if (roleIds.isEmpty()) return@transaction emptySet()
-        val perms = RolePermissions.selectAll().where { RolePermissions.roleId inList roleIds }
-            .mapNotNull { Permission.fromString(it[RolePermissions.permission]) }
-            .toMutableSet()
-        if (Permission.ADMIN in perms) return@transaction Permission.entries.toSet()
-        perms
+    /**
+     * Effective permissions (roles with inheritance ∪ the user's own grants), empty for a disabled
+     * user. Cache eviction can race with an in-flight token lookup, so the user's side is read
+     * live — see [Access].
+     */
+    fun permissionsOf(userId: Int): Set<Permission> = Access.of(userId)?.permissions ?: emptySet()
+
+    /** Assigned role names, highest rank first. */
+    fun rolesOf(userId: Int): List<String> = Access.of(userId)?.roles?.map { it.name } ?: emptyList()
+
+    /** Permissions granted to the user directly (not through a role). */
+    fun extraPermissionsOf(userId: Int): Set<Permission> = transaction {
+        UserPermissions.selectAll().where { UserPermissions.userId eq userId }
+            .mapNotNull { Permission.fromString(it[UserPermissions.permission]) }.toSet()
     }
 
-    fun rolesOf(userId: Int): List<String> = transaction {
-        val roleIds = UserRoles.selectAll().where { UserRoles.userId eq userId }.map { it[UserRoles.roleId] }
-        if (roleIds.isEmpty()) return@transaction emptyList()
-        Roles.selectAll().where { Roles.id inList roleIds }.map { it[Roles.name] }
+    fun setExtraPermissions(userId: Int, permissions: List<String>) = transaction {
+        UserPermissions.deleteWhere { UserPermissions.userId eq userId }
+        permissions.mapNotNull { Permission.fromString(it) }.distinct().forEach { p ->
+            UserPermissions.insert {
+                it[UserPermissions.userId] = userId
+                it[permission] = p.name
+            }
+        }
     }
 
     fun list(): List<UserDto> = transaction {
@@ -85,20 +93,14 @@ object UserRepo {
         toDto(row)
     }
 
-    /** Per-day spend limit in USD for a user; null = unlimited. */
-    fun dailyLimitOf(userId: Int): Double? = transaction {
-        Users.selectAll().where { Users.id eq userId }.firstOrNull()?.get(Users.dailyCostLimit)
-    }
+    /** Effective per-day proxy spend limit in USD (individual override, else roles); null = unlimited. */
+    fun dailyLimitOf(userId: Int): Double? = Access.of(userId)?.limit(LimitKind.PROXY)
 
-    /** Per-day routing (OpenAI/Anthropic gateway) spend limit in USD for a user; null = unlimited. */
-    fun dailyRoutingLimitOf(userId: Int): Double? = transaction {
-        Users.selectAll().where { Users.id eq userId }.firstOrNull()?.get(Users.dailyRoutingCostLimit)
-    }
+    /** Effective per-day routing (OpenAI/Anthropic gateway) spend limit in USD; null = unlimited. */
+    fun dailyRoutingLimitOf(userId: Int): Double? = Access.of(userId)?.limit(LimitKind.ROUTING)
 
-    /** Per-day chat-UI spend limit in USD for a user; null = unlimited. */
-    fun dailyChatLimitOf(userId: Int): Double? = transaction {
-        Users.selectAll().where { Users.id eq userId }.firstOrNull()?.get(Users.dailyChatCostLimit)
-    }
+    /** Effective per-day chat-UI spend limit in USD; null = unlimited. */
+    fun dailyChatLimitOf(userId: Int): Double? = Access.of(userId)?.limit(LimitKind.CHAT)
 
     /** Routing preference: true = try the global pool before the user's own personal accounts. */
     fun preferGlobalPoolOf(userId: Int): Boolean = transaction {
@@ -121,6 +123,11 @@ object UserRepo {
         Users.selectAll().where { (Users.username eq username) and (Users.id neq exceptUserId) }.any()
     }
 
+    /** Admin rename. Callers check [usernameTaken] first; the unique index is the final guard. */
+    fun rename(userId: Int, username: String) = transaction {
+        Users.update({ Users.id eq userId }) { it[Users.username] = username }
+    }
+
     /** Self-service update of one's own username/password. Nulls leave the field unchanged. */
     fun updateSelf(userId: Int, username: String?, password: String?) = transaction {
         Users.update({ Users.id eq userId }) {
@@ -134,7 +141,8 @@ object UserRepo {
 
     private fun toDto(row: ResultRow): UserDto {
         val uid = row[Users.id]
-        val perms = permissionsOf(uid)
+        val access = Access.of(uid)!!
+        val perms = access.permissions
         // "today" here reflects shared-pool spend (what the daily limit governs); personal-account usage is excluded.
         // Split by datapath so proxy, routing and chat spend are metered against their own daily limits.
         val today = UsageRepo.userTotals(uid, startOfUtcDay(), globalOnly = true, source = "proxy")
@@ -144,13 +152,18 @@ object UserRepo {
             id = uid,
             username = row[Users.username],
             enabled = row[Users.enabled],
-            roles = rolesOf(uid),
+            roles = access.roles.map { it.name },
             permissions = perms.map { it.name },
             allowedGroups = allowedGroupsOf(uid).toList(),
-            allGroups = Permission.ADMIN in perms,
-            dailyCostLimit = row[Users.dailyCostLimit],
-            dailyRoutingCostLimit = row[Users.dailyRoutingCostLimit],
-            dailyChatCostLimit = row[Users.dailyChatCostLimit],
+            allGroups = access.allowedGroups == null,
+            dailyCostLimit = access.limit(LimitKind.PROXY),
+            dailyRoutingCostLimit = access.limit(LimitKind.ROUTING),
+            dailyChatCostLimit = access.limit(LimitKind.CHAT),
+            extraPermissions = extraPermissionsOf(uid).map { it.name },
+            effectiveGroups = access.allowedGroups?.toList(),
+            individualLimits = org.claudeproxy.model.UserLimitsDto(
+                row[Users.dailyCostLimit], row[Users.dailyRoutingCostLimit], row[Users.dailyChatCostLimit],
+            ),
             preferGlobalPool = row[Users.preferGlobalPool],
             email = row[Users.email],
             ssoLinked = IdentityRepo.isLinked(uid),
@@ -220,7 +233,7 @@ object UserRepo {
     fun create(
         username: String, password: String, roleNames: List<String>, groupIds: List<Int>,
         dailyCostLimit: Double?, dailyRoutingCostLimit: Double? = null, dailyChatCostLimit: Double? = null,
-        email: String? = null,
+        email: String? = null, extraPermissions: List<String> = emptyList(),
     ): Int = emailRace(email) { transaction {
         checkEmailFree(email, null)
         val uid = Users.insert {
@@ -235,6 +248,7 @@ object UserRepo {
         }[Users.id]
         setRoles(uid, roleNames)
         setAllowedGroups(uid, groupIds)
+        setExtraPermissions(uid, extraPermissions)
         uid
     } }
 
@@ -255,10 +269,15 @@ object UserRepo {
         dailyRoutingCostLimit: Double? = null, clearRoutingLimit: Boolean = false,
         dailyChatCostLimit: Double? = null, clearChatLimit: Boolean = false,
         email: String? = null, clearEmail: Boolean = false,
+        extraPermissions: List<String>? = null,
     ) {
         emailRace(email.takeUnless { clearEmail }) { transaction {
             if (!clearEmail) checkEmailFree(email, userId)
-            Users.update({ Users.id eq userId }) {
+            // Exposed refuses an UPDATE with no columns (a roles-only edit, say)
+            val touchesRow = clearEmail || email != null || password != null || enabled != null ||
+                clearDailyLimit || dailyCostLimit != null || clearRoutingLimit || dailyRoutingCostLimit != null ||
+                clearChatLimit || dailyChatCostLimit != null
+            if (touchesRow) Users.update({ Users.id eq userId }) {
                 if (clearEmail) it[Users.email] = null else if (email != null) it[Users.email] = email
                 if (password != null) it[passwordHash] = Passwords.hash(password)
                 if (password != null || enabled == false) it[sessionVersion] = Users.sessionVersion + 1L
@@ -270,6 +289,7 @@ object UserRepo {
             if (enabled == false) AccountRepo.revokeShares(userId)
             if (roleNames != null) setRoles(userId, roleNames)
             if (groupIds != null) setAllowedGroups(userId, groupIds)
+            if (extraPermissions != null) setExtraPermissions(userId, extraPermissions)
         } }
         // Token resolves are cached for 60s; a disable has to bite on the very next request.
         // Evicted after the commit, or a concurrent resolve could re-cache the old state.
@@ -301,6 +321,7 @@ object UserRepo {
                 it[org.claudeproxy.db.Accounts.createdBy] = null
             }
             UserGroupAccess.deleteWhere { UserGroupAccess.userId eq userId }
+            UserPermissions.deleteWhere { UserPermissions.userId eq userId }
             UserRoles.deleteWhere { UserRoles.userId eq userId }
             IdentityRepo.unlinkAll(userId)
             Users.deleteWhere { Users.id eq userId }
