@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { claimAutoSso, forgetSso, navigation, rememberSso } from '../ssoAuto';
 import { api, OidcPublicConfig, UserDto } from '../api';
+import { Icon } from '../ui';
 
 // The callback only ever sends one of these fixed codes; anything else is shown generically.
 const SSO_ERRORS: Record<string, string> = {
@@ -69,7 +70,10 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
   return (
     <div className="login-wrap">
       <form className="panel login-card" onSubmit={submit}>
-        <div className="brand" style={{ padding: '0 0 14px' }}>claude-proxy</div>
+        <div className="brand login-brand">
+          <span className="dot" style={{ color: '#fdf3ea' }}><Icon name="sparkle" size={13} /></span>
+          <span className="name">claude-proxy</span>
+        </div>
         {sso?.enabled && sso.startUrl && (
           // A full navigation (not fetch): the server redirects to the IdP. startUrl is the
           // callback's origin, so the transaction cookie lands on the host the IdP returns to.
@@ -89,7 +93,7 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
           </>
         )}
         {err && <div className="err">{err}</div>}
-        {passwordLogin && <button disabled={busy} type="submit">{busy ? '…' : 'Sign in'}</button>}
+        {passwordLogin && <button className="login-submit" disabled={busy} type="submit">{busy ? '…' : 'Sign in'}</button>}
       </form>
     </div>
   );

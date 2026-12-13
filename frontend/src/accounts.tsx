@@ -435,11 +435,12 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             const total = a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens;
             return (
             <tr key={a.id} className={a.enabled ? undefined : 'off'}>
-              <td className="num col-md prio" data-label="Priority">{a.priority}</td>
+              <td className="num col-md prio hide-stack">{a.priority}</td>
               <td className="cell-main cell-wrap">
                 {/* The plan rides under the name rather than in its own column: one column less
                     is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
+                  <span className="prio-tag" title="Priority">#{a.priority}</span>
                   <span className="trunc acct-title" title={a.name}>{a.name}</span>
                   {a.id === activeAccountId && <span className="badge active">active</span>}
                 </div>
@@ -450,7 +451,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 </div>
               </td>
               {showOwner && <td data-label="Owner"><span className="trunc">{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</span></td>}
-              {showGroup && <td className="col-lg" data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
+              {showGroup && <td className={'col-lg' + (a.groupId ? '' : ' hide-stack')} data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
               {a.type === 'API_KEY'
                 ? <td colSpan={2} className="cell-wrap cell-full" data-label="Upstream"><ApiUpstreamCell a={a} /></td>
                 : <>
@@ -479,7 +480,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                     {onShare && <ShareControl a={a} onShare={(u) => onShare(a, u)} />}
                     <button className="sm ghost" onClick={() => onEdit(a)}>Edit</button>
                     {canRefreshNow(a, now)
-                      ? <button className="sm ghost" onClick={() => onRefreshOne(a)} title="Refresh limits" aria-label={`Refresh limits of ${a.name}`}>↻</button>
+                      ? <button className="sm ghost refresh-btn" onClick={() => onRefreshOne(a)} title="Refresh limits" aria-label={`Refresh limits of ${a.name}`}>↻</button>
                       : <span className="refresh-slot" title="Limits were read less than a minute ago" />}
                     <button className="sm danger" onClick={() => onDelete(a)}>Delete</button>
                   </div>
