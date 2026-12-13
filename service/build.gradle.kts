@@ -28,6 +28,8 @@ dependencies {
     implementation("io.ktor:ktor-server-cors:$ktorVersion")
     implementation("io.ktor:ktor-server-call-logging:$ktorVersion")
     implementation("io.ktor:ktor-server-forwarded-header:$ktorVersion")
+    // live admin panel updates (/api/ws) — one socket per tab instead of per-page polling
+    implementation("io.ktor:ktor-server-websockets:$ktorVersion")
 
     // Ktor client (upstream forwarding)
     implementation("io.ktor:ktor-client-core:$ktorVersion")

@@ -137,14 +137,16 @@ object UsageRepo {
 
         if (userId == null || cost == 0.0) {
             persist(Instant.now())
-            return
+        } else {
+            // A cache fill and a billed write share a lock: a fill sees the committed row or
+            // receives the increment, including when a request crosses midnight.
+            synchronized(spendLock(userId)) {
+                val ts = Instant.now()
+                if (persist(ts)) MemoryCache.incrExistingByFloat(spendKey(userId, source, ts), cost)
+            }
         }
-        // A cache fill and a billed write share a lock: a fill sees the committed row or
-        // receives the increment, including when a request crosses midnight.
-        synchronized(spendLock(userId)) {
-            val ts = Instant.now()
-            if (persist(ts)) MemoryCache.incrExistingByFloat(spendKey(userId, source, ts), cost)
-        }
+        // Outside the spend lock: stats pages refetch on this instead of polling.
+        org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.UsageRecorded(source, userId, accountId))
     }
 
     fun dailyPoolSpend(userId: Int, source: String): Double = synchronized(spendLock(userId)) {

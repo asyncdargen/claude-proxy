@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { axisPadLeft, chartDataMax, StackedChart, textWidth, tooltipRows } from '../src/Chart';
-import { bucketUnit, useLiveRefresh } from '../src/live';
+import { bucketUnit, useLiveRefresh } from '../src/liveRange';
 import { RangeControls } from '../src/pages/statsShared';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });

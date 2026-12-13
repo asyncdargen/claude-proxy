@@ -29,6 +29,7 @@ class AccountPool {
             accounts = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
             log.info("Loaded {} accounts", accounts.size)
         }
+        org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.PoolReloaded)
     }
 
     suspend fun snapshot(): List<AccountRuntime> = mutex.withLock { accounts.values.sortedBy { it.priority } }
@@ -208,6 +209,7 @@ class AccountPool {
         } ?: return
         runCatching { AccountRepo.persistLimit(id, updated.limit) }
             .onFailure { log.warn("persist limit failed for {}: {}", id, it.message) }
+        org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.LimitUpdated(id, updated.ownerId))
         // Append utilization history points for the trend graphs (throttled internally).
         updated.limit.windows.forEach { (kind, w) ->
             w.utilization?.let {
@@ -231,6 +233,7 @@ class AccountPool {
             merged
         } ?: return
         runCatching { AccountRepo.persistLimit(id, updated.limit) }
+        org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.LimitUpdated(id, updated.ownerId))
         log.warn("Account {} hard rate-limited until {}", id, until)
     }
 

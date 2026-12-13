@@ -1,7 +1,7 @@
 # claude-proxy web — the SPA and the edge router in one nginx (no TLS: a host proxy / CDN
 # terminates TLS and proxies here). Serves the React build itself and fans the rest out:
 #   /                    → the SPA static build (served from this image)
-#   /api, /healthz       → the Kotlin service (management API)
+#   /api, /healthz       → the Kotlin service (management API; /api/ws is its live WebSocket)
 #   /gateway, /v1        → the Anthropic datapath (the Go gateway; the service is the rollback)
 #   /routing/openai|anthropic → the API routing gateways — same Go container, split by path
 #
@@ -18,6 +18,12 @@
 # that proxy_pass with a variable never rewrites the URI, so the one location that strips a
 # prefix (/gateway/) does it with an explicit `rewrite … break`.
 resolver ${RESOLVER} valid=10s ipv6=off;
+
+# Only /api/ws upgrades. A plain request to it gets `Connection: close` rather than an upgrade.
+map $http_upgrade $claude_proxy_ws_connection {
+    default upgrade;
+    ''      close;
+}
 
 server {
     listen 8080;
@@ -41,6 +47,22 @@ server {
     location /api/chat/ {
         proxy_pass http://$service_upstream;
         include /etc/nginx/proxy_stream.conf;
+    }
+    # Live admin-panel socket. Not proxy_common.conf: that pins `Connection ""`, and a second
+    # proxy_set_header for the same header would send both. The read timeout only has to outlast
+    # the gap between frames — the service pings every 25s — but an hour costs nothing here.
+    location = /api/ws {
+        proxy_pass http://$service_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $claude_proxy_ws_connection;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
     }
     location /api/ {
         proxy_pass http://$service_upstream;

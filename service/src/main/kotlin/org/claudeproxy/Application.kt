@@ -28,6 +28,8 @@ import org.claudeproxy.api.MessageResponse
 import org.claudeproxy.api.adminRoutes
 import org.claudeproxy.api.tokenUsageRoutes
 import org.claudeproxy.api.internalRoutes
+import org.claudeproxy.live.installLiveSockets
+import org.claudeproxy.live.liveRoutes
 import org.claudeproxy.datapath.DatapathService
 import org.claudeproxy.auth.ForbiddenException
 import org.claudeproxy.auth.UnauthorizedException
@@ -102,6 +104,7 @@ fun Application.module(
     refresher: TokenRefresher,
     probe: LimitProbe,
     scheduler: LimitScheduler,
+    liveConfig: org.claudeproxy.live.LiveConfig = org.claudeproxy.live.LiveConfig(),
 ) {
     install(ContentNegotiation) {
         json(Json {
@@ -145,6 +148,7 @@ fun Application.module(
     }
 
     installSecurity(config.sessionSecret, config.sessionSameSite)
+    installLiveSockets()
 
     // Load accounts and start the background token refresher + limit scheduler.
     kotlinx.coroutines.runBlocking { pool.reload() }
@@ -169,6 +173,15 @@ fun Application.module(
         // Private control API for the Go gateway (never routed publicly by nginx).
         internalRoutes(datapath, config.internalToken)
         tokenUsageRoutes(pool, datapath)
+
+        // Live admin-panel socket (/api/ws). Trusted origins mirror the CORS hosts above.
+        liveRoutes(
+            setOfNotNull(
+                config.publicDomain?.substringBefore(':')?.lowercase(),
+                config.publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host?.lowercase() }.getOrNull() },
+            ),
+            liveConfig,
+        )
 
         // The SPA is served by the nginx router (see deploy/), not by the service.
     }

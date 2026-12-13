@@ -4,7 +4,7 @@ import { ReactNode, useState } from 'react';
 import { ChartMode, Series, SERIES_COLORS, StackedChart } from '../Chart';
 import { fmtWindowPct, TokenKindSeries, UsageEvent, WindowDaily } from '../api';
 import { Icon, NumberInput, Segmented } from '../ui';
-import { LIVE_RANGES, LIVE_REFRESH_MS, LiveRange } from '../live';
+import { LIVE_RANGES, LIVE_REFRESH_MS, LiveRange } from '../liveRange';
 
 export const W5H = '#5a7fb0';
 export const WWK = '#c96442';
