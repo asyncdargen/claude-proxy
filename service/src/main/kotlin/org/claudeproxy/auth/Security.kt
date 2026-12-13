@@ -66,12 +66,16 @@ fun ApplicationCall.clearUserSession() {
 fun ApplicationCall.userSession(): UserSession? = sessions.get<UserSession>()
 
 /** Loads the currently authenticated user (with permissions), or null. */
-fun ApplicationCall.currentUser(): UserAuth? {
-    val session = userSession() ?: return null
-    if (session.expiresAt <= Instant.now().epochSecond) return null
-    return UserRepo.findAuth(session.userId)?.takeIf {
-        it.enabled && it.sessionVersion == session.sessionVersion
-    }
+fun ApplicationCall.currentUser(): UserAuth? = userSession()?.activeUser()
+
+/**
+ * The user behind a decoded session cookie, or null once it has expired or been revoked. Split out
+ * of [currentUser] so a long-lived connection (the live WebSocket) can re-check the cookie it was
+ * opened with: a socket outlives the request that authenticated it, a logout must still end it.
+ */
+fun UserSession.activeUser(now: Long = Instant.now().epochSecond): UserAuth? {
+    if (expiresAt <= now) return null
+    return UserRepo.findAuth(userId)?.takeIf { it.enabled && it.sessionVersion == sessionVersion }
 }
 
 /**
@@ -86,11 +90,19 @@ fun ApplicationCall.currentUser(): UserAuth? {
 fun ApplicationCall.requireSameOriginWrite(trustedHosts: Set<String> = emptySet()) {
     if (request.headers["X-Requested-With"].isNullOrBlank()) throw ForbiddenException("Missing X-Requested-With header")
     val origin = request.headers["Origin"] ?: return
-    val originHost = runCatching { java.net.URI(origin).host?.lowercase() }.getOrNull()
-        ?: throw ForbiddenException("Cross-origin request refused")
+    if (!originMatches(origin, trustedHosts)) throw ForbiddenException("Cross-origin request refused")
+}
+
+/**
+ * True when [origin]'s host is the request's own host (port ignored: the router may drop it from
+ * `Host`) or one of [trustedHosts]. Shared by [requireSameOriginWrite] and the live WebSocket's
+ * handshake, which browsers send cross-site with cookies and no preflight.
+ */
+fun ApplicationCall.originMatches(origin: String, trustedHosts: Set<String> = emptySet()): Boolean {
+    val originHost = runCatching { java.net.URI(origin).host?.lowercase() }.getOrNull() ?: return false
     // The raw Host header (what nginx forwards), not X-Forwarded-*-derived values.
     val ownHost = (request.headers["Host"]?.substringBefore(':') ?: request.local.serverHost).lowercase()
-    if (originHost != ownHost && originHost !in trustedHosts) throw ForbiddenException("Cross-origin request refused")
+    return originHost == ownHost || originHost in trustedHosts
 }
 
 class UnauthorizedException(message: String) : RuntimeException(message)

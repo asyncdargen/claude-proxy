@@ -807,3 +807,20 @@ export function fmtReset(iso: string | null): string {
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
 }
+
+// ---- for the live socket (live.ts) ----
+
+/** A plain GET through the same wrapper as `api` (cookies, CSRF header, session-expiry handling). */
+export function httpGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return req<T>('GET', path, undefined, signal);
+}
+
+/** Session generation at the start of a request made outside req(); hand it back to reportSessionStatus. */
+export function currentSessionGeneration(): number {
+  return sessionGeneration;
+}
+
+/** The socket's `res` frames get the same "session ended, back to login" handling as req(). */
+export function reportSessionStatus(generation: number, status: number, message: unknown): void {
+  notifySessionGone(generation, status, message);
+}

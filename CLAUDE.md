@@ -30,6 +30,7 @@ serves the SPA itself and routes the rest (in `docker-compose`, listening on `12
 |---------------|----------------------|----------------------------------------------------------|
 | `/`           | **frontend** (SPA)   | React admin UI **+ the chat UI**, static, baked into and served by the web image (React Router) |
 | `/api/…`      | **service** (Kotlin) | Management REST API **+ the chat API/datapath** (`/api/chat/…`) |
+| `/api/ws`     | **service** (Kotlin) | The panel's live WebSocket (own nginx `location = /api/ws`: Upgrade/Connection via `map`, 1h read timeout, unbuffered). See "Live socket" below. |
 | `/gateway/…`  | **gateway** (Go)     | Anthropic datapath (`/gateway/v1/…`), served by the Go **gateway** (Spec B). It resolves each request against the service's private `/internal/*` control API, forwards to Anthropic, relays SSE, and reports usage back. The Kotlin datapath (`service:8787`) stays running as an instant rollback (`DATAPATH_UPSTREAM=service:8787` on the web container; `/routing/*` stays on the gateway). |
 | `/routing/openai/…`    | **gateway** (Go, same container) | OpenAI Chat Completions API emulated over Claude Code subscriptions. Translates OpenAI↔Anthropic (streaming + tool calls), resolves via the control API with `source="routing"`. base_url = `<origin>/routing/openai/v1`. |
 | `/routing/anthropic/…` | **gateway** (Go, same container) | Native Anthropic Messages API served from Claude Code subscriptions (injects the Claude Code system prompt), `source="routing"`. base_url = `<origin>/routing/anthropic`. |
@@ -92,6 +93,7 @@ to server runtime state). See `docs/superpowers/specs/2026-07-12-repo-restructur
 | `datapath/` | `DatapathService` — the reusable resolve-a-request-into-an-ordered-plan + apply-an-outcome logic, shared by the Kotlin datapath and the control API (selection/crypto/limit bookkeeping stays here). |
 | `chat/` | **The built-in chat.** `ChatEngine` (its own datapath: build → select → forward → relay SSE → record), `ChatPrompt` (system blocks + content blocks, pure), `ChatSse` (Anthropic SSE → typed events, pure), `ChatModels` (picker catalogue), `ChatMemory` (extractor output parsing), `ShareImport` (ChatGPT/Claude share links). |
 | `cache/` | `MemoryCache` — in-process TTL cache with DB fallback (token resolve, daily spend); evicted on token delete. |
+| `live/` | The panel's live WebSocket: `LiveRoutes` (`/api/ws` + handshake guard, `/api/live/sessions`), `LiveConnection` (protocol, topics), `InProcessGet` (GET through the real pipeline), `LiveBus` (in-process change events), `Outbox` (bounded per-socket queue). |
 | `auth/` | `Security` (session cookies), `Passwords` (bcrypt). |
 | `db/` | `Database` (init + seed), `Tables` (Exposed schema), `Crypto` (AES-256-GCM for account secrets at rest). |
 | `model/Models.kt` | `Permission`/`AccountType`/`WindowKind`/health enums + serializable DTOs. |
@@ -340,6 +342,28 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   the entry on a successful resolve and closes it on `/internal/session-end` (fire-and-forget from
   the gateway's `defer`); the Kotlin datapath wraps its own handler. Entries expire after 30 min so
   a lost close can't pin the gauge. In-process and unpersisted — a restart correctly reads zero.
+- **Live socket** (`live/`, `GET /api/ws`, SPA `live.ts`): one WebSocket per panel tab replaces
+  per-page polling. The handshake is refused as plain HTTP before the upgrade by a route-scoped
+  guard: 401 without a valid session cookie, 403 unless `Origin`'s host is the request's own `Host`
+  or `PUBLIC_DOMAIN`/`PUBLIC_BASE_URL` (cross-site WebSocket hijacking: browsers send the
+  handshake cross-site *with* the cookie and no preflight). Ktor pings every 25s. JSON frames:
+  `sub`/`unsub` a topic, `get` (`{op,id,path,query}` → `{op:"res",id,status,body}`). **Every `get`
+  and every snapshot runs the real GET route in-process** (`InProcessGet`: a `BaseApplicationCall`
+  fed to `Application.execute`, the way Ktor's test engine does it) under the socket's own cookie,
+  so authorization is the HTTP authorization by construction and a revoked session gets the same
+  401. Only `/api/…` paths, no dot/empty segments, not `/api/ws` nor `/api/auth/*` (except `me`).
+  Snapshot topics `pool` (`/api/accounts`, or `/api/my/global-pool` without `ACCOUNTS_VIEW`),
+  `my-accounts`, `sessions` (`/api/live/sessions`) are re-read when `live/LiveBus` says something
+  changed (or every 15s) and pushed only when the body differs, at most 1/s per topic per socket.
+  Event topics `usage` (from `UsageRepo.record`: own rows unless `STATS_VIEW`) and `limits` (from
+  `AccountPool.updateLimit`/`markRateLimited`: global accounts for pool viewers, personal ones for
+  the owner and `USERS_MANAGE`) are filtered against permissions re-read every 10s; the cookie is
+  re-validated on the same timer and a dead session closes the socket with 4401. Outgoing frames
+  are bounded (`Outbox`: snapshots conflated per topic, the rest a drop-oldest FIFO). The bus is
+  in-process, single-instance like `MemoryCache`. The client falls back to HTTP polling (the
+  page's old fetch) whenever the socket is down or a topic is refused, pauses topics while the tab
+  is hidden, and resyncs on reconnect/visible; `liveGet` re-sends over HTTP if the socket dies or
+  stays silent.
 - **Built-in chat** (`chat/`, `/api/chat/…`, SPA `/chat`): a full chat client — stored
   conversations with search, attachments (images/PDF native, text inlined), streaming, per-user
   **memory**, custom instructions, **temporary chats** (never persisted; their transcript rides in

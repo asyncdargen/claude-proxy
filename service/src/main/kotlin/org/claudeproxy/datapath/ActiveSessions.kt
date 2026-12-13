@@ -3,6 +3,8 @@ package org.claudeproxy.datapath
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import org.claudeproxy.live.LiveBus
+import org.claudeproxy.live.LiveEvent
 
 /**
  * In-flight datapath requests — the ones being streamed from Anthropic *right now*.
@@ -31,10 +33,11 @@ object ActiveSessions {
     fun begin(id: String, userId: Int?, routing: Boolean, now: Instant = Instant.now()) {
         sweep(now)
         open[id] = Session(userId, routing, now)
+        LiveBus.publish(LiveEvent.SessionsChanged)
     }
 
     fun end(id: String) {
-        open.remove(id)
+        if (open.remove(id) != null) LiveBus.publish(LiveEvent.SessionsChanged)
     }
 
     /** Live sessions across every user — the pool-wide "what's running" number. */
