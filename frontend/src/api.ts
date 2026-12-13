@@ -623,15 +623,19 @@ export const api = {
   userStatsTokens: (uid: number | null, days: number, end?: string, source?: StatsSource) =>
     req<TokenStats>('GET', `${statsBase(uid)}/tokens${qs({ days, end, source, tz: localTz() })}`),
   // Per-inbound-token usage (Tokens / API Routing pages + the stats views): all-time totals + daily series.
-  userTokenUsage: (uid: number | null, source: 'proxy' | 'routing', days: number, end?: string) =>
-    req<TokenUsage>('GET', `${statsBase(uid)}/token-usage${qs({ source, days, end, tz: localTz() })}`),
+  // `range` ('1h' | '6h' | '24h') switches to the sub-day live grid; `days`/`end` are then ignored.
+  userTokenUsage: (uid: number | null, source: 'proxy' | 'routing', days: number, end?: string, range?: string) =>
+    req<TokenUsage>('GET', `${statsBase(uid)}/token-usage${qs({ source, days, end, range, tz: localTz() })}`),
+  // Spend / requests / tokens on a sub-day live grid (5-min, 30-min or hourly buckets ending now).
+  userStatsLive: (uid: number | null, range: string, source?: StatsSource) =>
+    req<LiveStats>('GET', `${statsBase(uid)}/live${qs({ range, source })}`),
   // Per-MCP-tool call counts (Claude Code datapath): daily series + range totals per tool.
   userMcpUsage: (uid: number | null, days: number, end?: string) =>
     req<McpUsage>('GET', `${statsBase(uid)}/mcp${qs({ days, end, tz: localTz() })}`),
   usersOverview: () => req<UserStatsOverview[]>('GET', `/api/users/stats/overview${qs({ tz: localTz() })}`),
   myStats: () => req<MyStats>('GET', `/api/stats/mine${qs({ tz: localTz() })}`),
-  tokenUsage: (source: 'proxy' | 'routing', days: number, end?: string) =>
-    req<TokenUsage>('GET', `/api/stats/mine/token-usage${qs({ source, days, end, tz: localTz() })}`),
+  tokenUsage: (source: 'proxy' | 'routing', days: number, end?: string, range?: string) =>
+    req<TokenUsage>('GET', `/api/stats/mine/token-usage${qs({ source, days, end, range, tz: localTz() })}`),
   setAccountOrder: (preferGlobalPool: boolean) => req<UserDto>('PATCH', '/api/my/account-order', { preferGlobalPool }),
   // ---- chat ----
   chats: (q?: string, archived?: boolean) =>
@@ -757,7 +761,22 @@ export interface TokenUsageSeries {
   totalTokens: number;
   totalRequests: number;
 }
-export interface TokenUsage { days: string[]; perToken: TokenUsageSeries[]; }
+export interface TokenUsage {
+  days: string[];              // date labels, or bucket-start ISO instants on a live grid
+  perToken: TokenUsageSeries[];
+  bucketSeconds?: number | null; // set on a live grid only
+}
+
+/** One user's usage on a sub-day live grid; `buckets` are bucket-start ISO instants. */
+export interface LiveStats {
+  buckets: string[];
+  bucketSeconds: number;
+  cost: number[];
+  requests: number[];
+  total: TokenKindSeries;
+  perModel: ModelTokenSeries[];
+  models: string[];
+}
 
 export interface McpToolSeries {
   name: string;                // full tool name, e.g. "mcp__github__get_issue"

@@ -345,6 +345,16 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   the window reset, so the fresh reading counts in full, which is why a day with several 5h resets
   reads well past 100%. Samples are fetched with a 24h lookback so the first day continues the
   previous series; the first sample of a series is a baseline, never spend.
+- **Live sub-day ranges** (`api/LiveBuckets.kt`): `range=1h|6h|24h` on `/stats/mine/token-usage`
+  + `/users/{id}/stats/token-usage` (payload gains `bucketSeconds`, `days` become bucket-start ISO
+  instants) and the `range`-only `/stats/mine/live` + `/users/{id}/stats/live` (spend/requests/
+  tokens, `source` filter, same permissions as `/daily`). 5-min / 30-min / hourly buckets,
+  epoch-aligned, ending with the bucket holding now; range capped at 24h, buckets at 288.
+  `UsageRepo.bucketed` reads raw events (bounded, `(user_id, ts)` index) and lets the hourly
+  rollup serve the hourly grid. The SPA polls them every 5s via `useLiveRefresh` (`live.ts`) — the
+  single hook to swap for server pushes.
+- **Chart modes:** `bars` / `area` stack (top = total), `lines` draws each series unstacked on a
+  max-single-series scale. Window burn charts force stacking (stack height = pool total).
 - **Active sessions:** `datapath/ActiveSessions` counts requests streaming from Anthropic right
   now. The Go gateway mints a session id per request (`control.Client.Resolve`), the service opens
   the entry on a successful resolve and closes it on `/internal/session-end` (fire-and-forget from

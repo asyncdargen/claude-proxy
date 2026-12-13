@@ -100,7 +100,8 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
     </label>
     {selected && <div className="attribution-tooltip" role="status" aria-label={`${label} observation details`}>
       <div className="hint">{timestamp(selected.ts)}</div><strong>{percent(selected.total)}</strong> observed total
-      {period.contributors.map((c) => <div className="attribution-tooltip-row" key={c.key}>
+      {/* biggest share first; the chart layers keep their stable order */}
+      {[...period.contributors].sort((a, b) => (selected.values[b.key] ?? 0) - (selected.values[a.key] ?? 0)).map((c) => <div className="attribution-tooltip-row" key={c.key}>
         <span>{contributorName(c, user.id)}</span><strong>{approx(selected.values[c.key] ?? 0)}</strong>
       </div>)}
     </div>}

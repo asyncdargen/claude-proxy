@@ -64,6 +64,18 @@ data class TokenBucketDto(
     val input: Long, val output: Long, val cacheRead: Long, val cacheWrite: Long,
 )
 
+/**
+ * One sub-day bucket of one user's usage for the live charts: [index] counts buckets from the start
+ * of the grid. [key] is the grouping value — the inbound token id or the model, whichever the read
+ * grouped by.
+ */
+data class LiveBucketRow(
+    val index: Int, val key: Any?, val requests: Long,
+    val input: Long, val output: Long, val cacheRead: Long, val cacheWrite: Long, val cost: Double,
+) {
+    val tokens: Long get() = input + output + cacheRead + cacheWrite
+}
+
 /** One (inbound token, day) bucket of one user's usage on one datapath. tokenId null = unattributed. */
 @Serializable
 data class TokenIdDailyBucketDto(val tokenId: Int?, val date: String, val cost: Double, val requests: Long, val tokens: Long)
@@ -289,6 +301,78 @@ object UsageRepo {
                 )
             }
         return out
+    }
+
+    /**
+     * Like [daily], but over [buckets] fixed-width buckets of [widthSeconds] from [start], for the
+     * sub-day live charts. The rollup serves the whole hours it holds only when a bucket is a whole
+     * number of hours from an hour boundary (the 1-hour grid of the 24h range) — otherwise a rollup
+     * row would straddle two buckets, and the raw events answer alone. Raw reads are bounded by the
+     * caller's cap on the range (24h) and ride the (user_id, ts) index.
+     */
+    private fun bucketed(
+        scope: Scope, start: Instant, widthSeconds: Long, buckets: Int, dim: Dim,
+    ): Map<Pair<Int, Any?>, UsageSums> {
+        val out = HashMap<Pair<Int, Any?>, UsageSums>()
+        val until = start.plusSeconds(widthSeconds * buckets)
+        val ranged = Scope(
+            userId = scope.userId, accounts = scope.accounts, excludedAccounts = scope.excludedAccounts,
+            excludingOwnAccount = scope.excludingOwnAccount, source = scope.source, since = start, until = until,
+        )
+        fun indexOf(t: Instant): Int? =
+            Math.floorDiv(t.epochSecond - start.epochSecond, widthSeconds).toInt().takeIf { it in 0 until buckets }
+        val hourAligned = widthSeconds % 3600 == 0L && start.epochSecond % 3600 == 0L
+        val covered = if (hourAligned) covered(ranged, UsageRollup.readThrough()) else null
+        if (covered != null) {
+            val requests = UsageHourly.requests.sum(); val input = UsageHourly.inputTokens.sum()
+            val output = UsageHourly.outputTokens.sum(); val cacheRead = UsageHourly.cacheReadTokens.sum()
+            val cacheWrite = UsageHourly.cacheWriteTokens.sum(); val cost = UsageHourly.cost.sum()
+            UsageHourly.select(listOf(UsageHourly.hour, dim.hourly, requests, input, output, cacheRead, cacheWrite, cost))
+                .where((hourlyFilters(ranged) + hourRange(covered)).compoundAnd())
+                .groupBy(UsageHourly.hour, dim.hourly)
+                .forEach { row ->
+                    val i = indexOf(row[UsageHourly.hour]) ?: return@forEach
+                    out.getOrPut(i to row[dim.hourly]) { UsageSums() }.add(
+                        row[requests] ?: 0, row[input] ?: 0, row[output] ?: 0, row[cacheRead] ?: 0, row[cacheWrite] ?: 0,
+                        row[cost] ?: 0.0, null,
+                    )
+                }
+        }
+        val columns = listOf(
+            UsageEvents.ts, UsageEvents.inputTokens, UsageEvents.outputTokens, UsageEvents.cacheReadTokens,
+            UsageEvents.cacheWriteTokens, UsageEvents.cost, dim.event,
+        )
+        UsageEvents.select(columns.distinct())
+            .where((eventFilters(ranged) + eventRange(ranged, covered)).compoundAnd())
+            .forEach { row ->
+                val i = indexOf(row[UsageEvents.ts]) ?: return@forEach
+                out.getOrPut(i to row[dim.event]) { UsageSums() }.add(
+                    1, row[UsageEvents.inputTokens], row[UsageEvents.outputTokens], row[UsageEvents.cacheReadTokens],
+                    row[UsageEvents.cacheWriteTokens], row[UsageEvents.cost], null,
+                )
+            }
+        return out
+    }
+
+    private fun Map<Pair<Int, Any?>, UsageSums>.toLiveRows() = map { (key, s) ->
+        LiveBucketRow(key.first, key.second, s.requests, s.input, s.output, s.cacheRead, s.cacheWrite, s.cost)
+    }
+
+    /**
+     * Sub-day (model, bucket) usage of one user across all accounts (incl. personal), optionally
+     * one datapath — the live counterpart of [tokenBucketsForUser]/[dailyBucketsForUser].
+     */
+    fun liveBucketsForUser(
+        userId: Int, source: String?, start: Instant, widthSeconds: Long, buckets: Int,
+    ): List<LiveBucketRow> = UsageRollup.read {
+        bucketed(Scope(userId = userId, source = source), start, widthSeconds, buckets, Dim.MODEL).toLiveRows()
+    }
+
+    /** Sub-day (inbound token, bucket) usage of one user on one datapath — live [tokenDailyBucketsForUser]. */
+    fun tokenLiveBucketsForUser(
+        userId: Int, source: String, start: Instant, widthSeconds: Long, buckets: Int,
+    ): List<LiveBucketRow> = UsageRollup.read {
+        bucketed(Scope(userId = userId, source = source), start, widthSeconds, buckets, Dim.TOKEN).toLiveRows()
     }
 
     /** Ids of personal (owner-scoped) accounts; their usage is excluded from global stats. */

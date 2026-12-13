@@ -295,8 +295,24 @@ data class TokenUsageSeriesDto(
 /** Per-inbound-token usage for the caller, one datapath at a time (Tokens / API Routing pages). */
 @Serializable
 data class TokenUsagePayload(
-    val days: List<String>,                // date labels (UTC), oldest→newest
+    val days: List<String>,                // date labels (UTC), oldest→newest; live: bucket-start ISO instants
     val perToken: List<TokenUsageSeriesDto>, // sorted by all-time cost desc
+    val bucketSeconds: Long? = null,       // set only on the sub-day live grid (`range=`), null = day buckets
+)
+
+/**
+ * One user's usage on the sub-day live grid (`range=1h|6h|24h`): fixed-width buckets ending with the
+ * one in progress. [buckets] are bucket-start ISO instants; the browser labels them on its own clock.
+ */
+@Serializable
+data class LiveStatsPayload(
+    val buckets: List<String>,
+    val bucketSeconds: Long,
+    val cost: List<Double>,
+    val requests: List<Long>,
+    val total: TokenTotalsDto,
+    val perModel: List<TokenModelSeriesDto>,
+    val models: List<String>,
 )
 
 @Serializable
