@@ -3,6 +3,7 @@ import { api, fmtTokens, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } f
 import { ConnectScripts, Copy } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
+import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
 
 export function Tokens() {
   const [tokens, setTokens] = useState<ProxyTokenDto[]>([]);
@@ -14,15 +15,22 @@ export function Tokens() {
   const [me, setMe] = useState<UserDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // tokens + today's spend against the limit: both move with usage
   async function load() {
     try {
       setTokens(await api.tokens());
-      const c = await api.config().catch(() => ({ publicBaseUrl: '' }));
-      if (c.publicBaseUrl) setBase(c.publicBaseUrl + '/gateway');
       setMe(await api.me().catch(() => null));
     } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    load();
+    api.config().then((c) => { if (c.publicBaseUrl) setBase(c.publicBaseUrl + '/gateway'); }).catch(() => {});
+  }, []);
+  // refetched on this user's proxy usage; the old 10s poll is the socket-down fallback
+  useLiveRefetch<LiveUsageEvent>('usage', load, {
+    fallbackMs: 10_000, minGapMs: 3_000,
+    filter: (e) => e.source === 'proxy' && (!me || e.userId == null || e.userId === me.id),
+  });
 
   async function create() {
     setErr(null);

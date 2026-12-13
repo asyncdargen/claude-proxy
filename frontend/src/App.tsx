@@ -7,6 +7,7 @@ import { Login } from './pages/Login';
 import { PageSkeleton } from './Skeleton';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 import { SidebarClock } from './SidebarClock';
+import { LiveIndicator } from './LiveIndicator';
 import { isRealAdmin, stopViewAs, ViewAsBanner, ViewAsModal } from './ViewAs';
 
 // Every section is its own chunk: the first paint (login, or the shell around one page) must not
@@ -198,6 +199,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
             <span>{user.roles.join(', ') || 'no roles'}</span>
           </div>
           <SidebarClock />
+          <LiveIndicator />
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Settings">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>

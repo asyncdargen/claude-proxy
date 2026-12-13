@@ -3,6 +3,7 @@ import { api, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api
 import { CodeBlock, Copy, Segmented } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
+import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
 
 // The routing gateways are fronted by nginx: OpenAI at /routing/openai (SDK appends /v1/...),
 // Anthropic at /routing/anthropic (SDK appends /v1/messages).
@@ -58,15 +59,22 @@ export function RoutingTokens() {
   const [me, setMe] = useState<UserDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // tokens + today's routing spend against the limit: both move with usage
   async function load() {
     try {
       setTokens(await api.routingTokens());
-      const c = await api.config().catch(() => ({ publicBaseUrl: '' }));
-      if (c.publicBaseUrl) setOrigin(c.publicBaseUrl);
       setMe(await api.me().catch(() => null));
     } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    load();
+    api.config().then((c) => { if (c.publicBaseUrl) setOrigin(c.publicBaseUrl); }).catch(() => {});
+  }, []);
+  // refetched on this user's routing usage; the old 10s poll is the socket-down fallback
+  useLiveRefetch<LiveUsageEvent>('usage', load, {
+    fallbackMs: 10_000, minGapMs: 3_000,
+    filter: (e) => e.source === 'routing' && (!me || e.userId == null || e.userId === me.id),
+  });
 
   // Creation only takes a name — the static system prompt is set afterwards, in the token's
   // Edit dialog, so the create box stays a one-liner.

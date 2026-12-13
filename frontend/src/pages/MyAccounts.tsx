@@ -3,11 +3,11 @@ import { AccountDto, api, has, PoolStats, UserDto } from '../api';
 import { AccountEditModal, AccountsTable, AddAccountModal, PoolCards, personalAccountApi, RefreshAllConfirm, bulkRefreshMs } from '../accounts';
 import { Segmented } from '../ui';
 import { SkeletonCards, SkeletonTable } from '../Skeleton';
+import { useLiveTopic } from '../live';
 
 
 export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange: (u: UserDto) => void }) {
   const [stats, setStats] = useState<PoolStats | null>(null);
-  const [globalStats, setGlobalStats] = useState<PoolStats | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [confirmRefresh, setConfirmRefresh] = useState(false);
@@ -17,23 +17,19 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
   const canToggleOrder = has(user, 'ACCOUNTS_ORDER_TOGGLE');
   const canUseGlobal = has(user, 'POOL_GLOBAL_USE');
 
-  async function load() {
-    try { setStats(await api.myAccounts()); } catch (e: any) { setErr(e.message); }
-  }
-  useEffect(() => { load(); }, []);
+  // The `my-accounts` topic pushes GET /api/my/accounts on every change (5s polls while the
+  // socket is down); writes below show their own answer until the next push.
+  const mine = useLiveTopic<PoolStats>('my-accounts', api.myAccounts, 5000);
+  useEffect(() => { if (mine.data) setStats(mine.data); }, [mine.data]);
+  // a failed first load replaces the page, as before; a later failed refresh keeps what's shown
+  useEffect(() => { if (mine.error && !mine.data) setErr(mine.error); }, [mine.error, mine.data]);
 
-  // Live view of the shared pool a user routes through (headroom + nearest reset), same as
-  // the Dashboard. Only fetched for users allowed to use it; polled for a ticking reset.
-  useEffect(() => {
-    if (!canUseGlobal) return;
-    const tick = () => api.globalPool().then(setGlobalStats).catch(() => {});
-    tick();
-    const t = setInterval(tick, 5000);
-    return () => clearInterval(t);
-  }, [canUseGlobal]);
+  // Live view of the shared pool a user routes through (headroom + nearest reset), same as the
+  // Dashboard — the same `pool` topic. Only for users allowed to use it.
+  const globalStats = useLiveTopic<PoolStats>('pool', api.globalPool, 5000, canUseGlobal).data ?? null;
 
-  // The server probes in the background, one account at a time. This page doesn't poll, so it
-  // re-reads its accounts while the run should still be going.
+  // The server probes in the background, one account at a time; the topic pushes each reading as
+  // it lands, so this only times the button's busy state.
   async function refreshAll() {
     const n = stats?.accounts.length ?? 0;
     setRefreshing(true);
@@ -43,11 +39,8 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
   const [refreshUntil, setRefreshUntil] = useState(0);
   useEffect(() => {
     if (!refreshUntil) return;
-    const t = setInterval(() => {
-      load();
-      if (Date.now() >= refreshUntil) { setRefreshUntil(0); setRefreshing(false); }
-    }, 3000);
-    return () => clearInterval(t);
+    const t = setTimeout(() => { setRefreshUntil(0); setRefreshing(false); }, Math.max(0, refreshUntil - Date.now()));
+    return () => clearTimeout(t);
   }, [refreshUntil]);
   async function setOrder(preferGlobal: boolean) {
     try { onUserChange(await api.setAccountOrder(preferGlobal)); } catch (e: any) { setErr(e.message); }

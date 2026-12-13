@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,8 @@ function precompress(): Plugin {
 // Build: emit to ./dist — the nginx image serves it (no longer baked into the jar).
 export default defineConfig({
   plugins: [react(), precompress()],
+  // tests/setup.ts takes jsdom's real WebSocket away so pages poll the mocked fetch
+  test: { setupFiles: ['./tests/setup.ts'] },
   server: {
     port: 5173,
     proxy: {
