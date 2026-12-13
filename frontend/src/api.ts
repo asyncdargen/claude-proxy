@@ -1,3 +1,4 @@
+import type { LiveSessions } from './live';
 import { SESSION_EXPIRED_EVENT } from './ssoAuto';
 // Thin fetch wrapper for the management API. Cookies carry the session.
 let sessionGeneration = 0;
@@ -480,7 +481,28 @@ function notifySessionGone(generation: number, status: number, message: unknown)
   }
 }
 
+/**
+ * Serves a plain GET over the live socket, or answers `null` when it can't (socket not open, a
+ * path the socket refuses) so the caller fetches. Registered by live.ts at import — api.ts must
+ * not import live.ts, which already imports from here.
+ */
+export type SocketGet = (path: string) => Promise<unknown> | null;
+let socketGet: SocketGet | null = null;
+
+export function registerSocketGet(fn: SocketGet | null): void {
+  socketGet = fn;
+}
+
 async function req<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  // A cancellable GET stays on HTTP: a socket `get` can't be aborted.
+  if (method === 'GET' && !signal && socketGet) {
+    const viaSocket = socketGet(path);
+    if (viaSocket) return viaSocket as Promise<T>;
+  }
+  return httpReq<T>(method, path, body, signal);
+}
+
+async function httpReq<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   // X-Requested-With: the server's CSRF guard on body-less state changes (offboard, unlink)
   // requires it; a cross-site page cannot send it without a CORS preflight the server refuses.
   const headers: Record<string, string> = { 'X-Requested-With': 'claude-proxy' };
@@ -562,6 +584,8 @@ export const api = {
   shareUserAccount: (uid: number, id: number, until: string | null) => req<PoolStats>('PUT', `/api/users/${uid}/accounts/${id}/share`, { until }),
   deleteUserAccount: (uid: number, id: number) => req<PoolStats>('DELETE', `/api/users/${uid}/accounts/${id}`),
   personalAccounts: () => req<PersonalAccountsDto>('GET', '/api/personal-accounts'),
+  // the live socket's `sessions` topic payload; polled only when the socket refuses the topic
+  liveSessions: () => req<LiveSessions>('GET', '/api/live/sessions'),
   refreshUserAccount: (uid: number, id: number) => req<PersonalAccountsDto>('POST', `/api/users/${uid}/accounts/${id}/refresh-limits`),
 
   groups: () => req<GroupDto[]>('GET', '/api/groups'),
@@ -880,7 +904,8 @@ export function fmtReset(iso: string | null, now: number = Date.now()): string {
 
 /** A plain GET through the same wrapper as `api` (cookies, CSRF header, session-expiry handling). */
 export function httpGet<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return req<T>('GET', path, undefined, signal);
+  // never back through the socket: this is what the socket falls back to
+  return httpReq<T>('GET', path, undefined, signal);
 }
 
 /** Session generation at the start of a request made outside req(); hand it back to reportSessionStatus. */

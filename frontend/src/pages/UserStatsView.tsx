@@ -16,6 +16,9 @@ import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '..
 import { liveLabels, TokenUsageChartsRow, usageItems } from './tokenUsage';
 import { ChartMode } from '../Chart';
 import { SkeletonChartRow, SkeletonControls, SkeletonStatsPage } from '../Skeleton';
+import {
+  LimitEvent, LiveSessions, UsageEvent as LiveUsageEvent, useLiveRefetch, useLiveState, useLiveTopic,
+} from '../live';
 
 type SourceSel = 'all' | 'proxy' | 'routing' | 'chat';
 const SOURCE_OPTIONS: { value: SourceSel; label: string }[] = [
@@ -54,7 +57,18 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   async function load() {
     try { setS(await api.userStats(userId, source)); } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); /* eslint-disable-line */ }, [userId, sourceSel]);
+  useEffect(() => { load(); /* eslint-disable-line */ }, [userId, sourceSel]);
+  // Refetched when this user's usage is recorded (8s polls while the socket is down). The limit
+  // card covers every source, so the source filter doesn't narrow which events count.
+  const ownUsage = (e: LiveUsageEvent) => userId == null || e.userId == null || e.userId === userId;
+  useLiveRefetch<LiveUsageEvent>('usage', load, { fallbackMs: 8_000, minGapMs: 3_000, filter: ownUsage });
+  // In-flight requests start long before their usage row lands: the `sessions` topic carries the
+  // caller's own counts. Another user's view keeps the figure from their stats payload, and so
+  // does a socket-down tab: the stats poll already carries it, and following the topic there would
+  // only add its fallback poll next to that one.
+  const liveOpen = useLiveState() === 'open';
+  const sessionsTopic = useLiveTopic<LiveSessions>('sessions', api.liveSessions, 8_000, userId == null && liveOpen).data;
+  const sessions = liveOpen ? sessionsTopic?.own : undefined;
 
   // sub-day live range (null = the day ranges above); spend/tokens + per-token charts follow it
   const [live, setLive] = useState<LiveRange | null>(null);
@@ -75,21 +89,41 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   }, [loadLive]);
   useLiveRefresh(live != null, LIVE_REFRESH_MS, loadLive);
 
-  async function loadCharts() {
-    // a live range refreshes on its own clock; the day charts are hidden meanwhile
+  // Day charts in two halves, each refetched by what moves it: spend/tokens on usage, the window
+  // charts on limit readings. A live range refreshes on its own; the day charts are hidden then.
+  const windowAccountIds = useRef<Set<number>>(new Set());
+  async function loadUsageCharts() {
     if (live != null) return;
     try {
-      const [d, t, w, wd] = await Promise.all([
+      const [d, t] = await Promise.all([
         api.userStatsDaily(userId, days, endDate, source),
         api.userStatsTokens(userId, days, endDate, source),
+      ]);
+      setDaily(d); setTokens(t);
+    } catch (e: any) { setErr(e.message); }
+  }
+  async function loadWindowCharts() {
+    if (live != null) return;
+    try {
+      const [w, wd] = await Promise.all([
         api.userStatsWindows(userId, days, endDate),
         api.userStatsWindowDaily(userId, days, endDate),
       ]);
-      setDaily(d); setTokens(t); setWindows(w); setWinDaily(wd);
+      setWindows(w); setWinDaily(wd);
     } catch (e: any) { setErr(e.message); }
   }
+  function loadCharts() { loadUsageCharts(); loadWindowCharts(); }
   useEffect(() => { loadCharts(); /* eslint-disable-next-line */ }, [userId, days, endDate, sourceSel, live]);
-  useEffect(() => { const t = setInterval(loadCharts, 10000); return () => clearInterval(t); /* eslint-disable-line */ }, [userId, days, endDate, sourceSel, live]);
+  // the old 10s poll survives only as the socket-down fallback
+  useLiveRefetch<LiveUsageEvent>('usage', loadUsageCharts, {
+    enabled: live == null, fallbackMs: 10_000, minGapMs: 5_000,
+    filter: (e) => ownUsage(e) && (source == null || e.source === source),
+  });
+  // only this user's personal accounts are charted
+  useLiveRefetch<LimitEvent>('limits', loadWindowCharts, {
+    enabled: live == null, fallbackMs: 10_000, minGapMs: 5_000,
+    filter: (e) => windowAccountIds.current.has(e.accountId),
+  });
 
   // personal accounts seen across any dataset — drives the per-account picker + window section
   const accountList = useMemo(() => {
@@ -99,6 +133,7 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
     windows?.perAccount.forEach((a) => m.set(a.accountId, a.accountName));
     return [...m.entries()].map(([id, name]) => ({ id, name: name ?? `#${id}` }));
   }, [daily, tokens, windows]);
+  windowAccountIds.current = new Set(accountList.map((a) => a.id));
   const accountKey = accountList.map((a) => a.id).join(',');
   useEffect(() => {
     if (!accountList.length) { setSelAcct(null); return; }
@@ -161,6 +196,8 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   const acctWin = windows?.perAccount.find((a) => a.accountId === selAcct);
   const hasAccounts = accountList.length > 0;
   const srcHint = sourceSel === 'all' ? '' : ` · ${sourceSel}`;
+  const activeProxy = sessions?.proxy ?? s.activeProxySessions;
+  const activeRouting = sessions?.routing ?? s.activeRoutingSessions;
 
   return (
     <>
@@ -185,9 +222,9 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
             datapaths are always broken out and summed */}
         <div className="card">
           <div className="label">Active sessions</div>
-          <div className="value">{s.activeProxySessions + s.activeRoutingSessions}</div>
-          <div className="hint">{s.activeProxySessions} proxy · {s.activeRoutingSessions} routing</div>
-          <div className="hint">{s.activeProxySessions + s.activeRoutingSessions === 0 ? 'nothing streaming' : 'streaming from Claude now'}</div>
+          <div className="value">{activeProxy + activeRouting}</div>
+          <div className="hint">{activeProxy} proxy · {activeRouting} routing</div>
+          <div className="hint">{activeProxy + activeRouting === 0 ? 'nothing streaming' : 'streaming from Claude now'}</div>
         </div>
         <div className="card"><div className="label">Tokens today{srcHint}</div><div className="value" style={{ fontSize: 22 }}>{fmtTokens(s.todayClean)}</div><div className="hint">{fmtTokens(s.totalClean)} all-time</div></div>
       </div>
@@ -374,13 +411,19 @@ function McpBlock({ userId, days, endDate, mode }: {
 }) {
   const [data, setData] = useState<McpUsage | null>(null);
   const toolList = usePaged(data?.tools ?? [], (t, q) => t.name.toLowerCase().includes(q));
+  const loadRef = useRef<() => void>(() => {});
   useEffect(() => {
     let gone = false;
     const load = () => api.userMcpUsage(userId, days, endDate).then((d) => { if (!gone) setData(d); }).catch(() => {});
     load();
-    const t = setInterval(load, 10000);
-    return () => { gone = true; clearInterval(t); };
+    loadRef.current = load;
+    return () => { gone = true; };
   }, [userId, days, endDate]);
+  // MCP calls ride on proxy usage only; the old 10s poll is the socket-down fallback
+  useLiveRefetch<LiveUsageEvent>('usage', () => loadRef.current(), {
+    fallbackMs: 10_000, minGapMs: 5_000,
+    filter: (e) => e.source === 'proxy' && (userId == null || e.userId == null || e.userId === userId),
+  });
 
   if (!data || data.tools.length === 0) return null;
   const total = data.tools.reduce((a, t) => a + t.totalCalls, 0);

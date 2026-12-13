@@ -1,7 +1,7 @@
 // Sub-day "live" chart ranges: the last hour in 5-minute buckets, six hours in 30-minute ones,
 // a day hourly. The server builds the grid (`range=` on the series endpoints); this module holds
 // the range catalogue, the refresh hook and the bucket-label formatting.
-import { useEffect, useRef } from 'react';
+import { useLiveRefetch } from './live';
 
 export type LiveRange = '1h' | '6h' | '24h';
 
@@ -9,30 +9,16 @@ export const LIVE_RANGES: { value: LiveRange; label: string }[] = [
   { value: '1h', label: '1h' }, { value: '6h', label: '6h' }, { value: '24h', label: '1d' },
 ];
 
-/** How often a live range re-fetches while the tab is visible. */
+/** How often a live range re-fetches while the socket is down (pushes drive it otherwise). */
 export const LIVE_REFRESH_MS = 5000;
 
 /**
- * Run `fn` every `ms` while `enabled` and the tab is visible; a tab coming back into view
- * refreshes at once instead of waiting out the interval. The one place live charts get fresh data
- * from — swapping polling for server pushes means replacing this hook's body, not its callers.
+ * Refetch a live range when new usage lands: on the socket's `usage` event, coalesced to ~1s, or
+ * every `ms` while the socket is down. Hidden tabs neither listen nor poll, and a tab coming back
+ * into view refreshes at once. The one place live charts get fresh data from.
  */
 export function useLiveRefresh(enabled: boolean, ms: number, fn: () => void) {
-  const fnRef = useRef(fn);
-  fnRef.current = fn;
-  useEffect(() => {
-    if (!enabled) return;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => { if (timer == null) timer = setInterval(() => fnRef.current(), ms); };
-    const stop = () => { if (timer != null) { clearInterval(timer); timer = null; } };
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') stop();
-      else { fnRef.current(); start(); }
-    };
-    if (document.visibilityState !== 'hidden') start();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
-  }, [enabled, ms]);
+  useLiveRefetch('usage', fn, { enabled, fallbackMs: ms, delayMs: 1_000, minGapMs: 2_000 });
 }
 
 /** "5 min" / "30 min" / "hour" / "day" — the unit in a chart title like "Spend per 5 min". */

@@ -7,8 +7,8 @@
 //                                          ← {op:'event', topic, data}  event topics
 //   → {op:'get', id, path, query?}         ← {op:'res', id, status, body}
 //                                          ← {op:'error', topic?, status, message}
-import { useEffect, useRef, useState } from 'react';
-import { currentSessionGeneration, httpGet, reportSessionStatus } from './api';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { currentSessionGeneration, httpGet, registerSocketGet, reportSessionStatus } from './api';
 
 /** Snapshot topics: the server pushes the whole payload, once on subscribe and on every change. */
 export type SnapshotTopic = 'pool' | 'my-accounts' | 'sessions';
@@ -97,7 +97,8 @@ function cleanQuery(query?: Query): Record<string, string | string[]> | undefine
 }
 
 export class LiveClient {
-  state: LiveState = 'idle';
+  private current: LiveState = 'idle';
+  private readonly stateListeners = new Set<(state: LiveState) => void>();
   private ws: WebSocket | null = null;
   private readonly topics = new Map<string, Set<TopicSink>>();
   private readonly events = new Map<string, Set<EventSink>>();
@@ -130,6 +131,27 @@ export class LiveClient {
 
   private get open(): boolean {
     return this.state === 'open' && this.ws?.readyState === OPEN;
+  }
+
+  get state(): LiveState {
+    return this.current;
+  }
+
+  private set state(next: LiveState) {
+    if (next === this.current) return;
+    this.current = next;
+    this.stateListeners.forEach((fn) => fn(next));
+  }
+
+  /** The socket is up and answering: `get` goes over it. */
+  get connected(): boolean {
+    return this.open;
+  }
+
+  /** Follow connection state changes (the sidebar's Live/Polling indicator). */
+  onState(listener: (state: LiveState) => void): () => void {
+    this.stateListeners.add(listener);
+    return () => { this.stateListeners.delete(listener); };
   }
 
   private get wanted(): boolean {
@@ -429,16 +451,19 @@ export interface LiveTopic<T> {
  * [fallbackFetch] every [fallbackMs] instead — which is why it must be the HTTP call the page
  * used to poll; both deliver the same payload.
  */
-export function useLiveTopic<T>(topic: SnapshotTopic, fallbackFetch: () => Promise<T>, fallbackMs = 10_000): LiveTopic<T> {
+export function useLiveTopic<T>(topic: SnapshotTopic, fallbackFetch: () => Promise<T>, fallbackMs = 10_000, enabled = true): LiveTopic<T> {
   const [state, setState] = useState<LiveTopic<T>>({ data: undefined, error: null });
   const fetchRef = useRef(fallbackFetch);
   fetchRef.current = fallbackFetch;
-  useEffect(() => live.subscribe(topic, {
-    onData: (data) => setState({ data: data as T, error: null }),
-    onError: (error) => setState((s) => ({ data: s.data, error })),
-    poll: () => fetchRef.current(),
-    pollMs: fallbackMs,
-  }), [topic, fallbackMs]);
+  useEffect(() => {
+    if (!enabled) return;
+    return live.subscribe(topic, {
+      onData: (data) => setState({ data: data as T, error: null }),
+      onError: (error) => setState((s) => ({ data: s.data, error })),
+      poll: () => fetchRef.current(),
+      pollMs: fallbackMs,
+    });
+  }, [topic, fallbackMs, enabled]);
   return state;
 }
 
@@ -452,3 +477,102 @@ export function useLiveEvent<T = unknown>(topic: EventTopic, handler: (data: T |
   ref.current = handler;
   useEffect(() => live.onEvent(topic, (d) => ref.current(d as T | null), fallbackMs), [topic, fallbackMs]);
 }
+
+export interface LiveRefetchOptions<T> {
+  enabled?: boolean;
+  /** Refetch this often while the socket is down (the page's old polling interval). */
+  fallbackMs?: number;
+  /** A burst of events (one per upstream response under load) becomes one refetch this much later. */
+  delayMs?: number;
+  /** Event-driven refetches at most this often — for pages whose reload is a handful of queries. */
+  minGapMs?: number;
+  /** Ignore events that can't change what the page shows. */
+  filter?: (event: T) => boolean;
+}
+
+/**
+ * A resync right after a fetch is wasted: the socket opening a moment after the page's own first
+ * load, or two event topics' fallback timers firing together.
+ */
+const RESYNC_GRACE_MS = 1_500;
+
+/**
+ * Re-run [fn] when [topics] report a change: events are coalesced (not reset — under steady
+ * traffic a resetting debounce would never fire) into one call [delayMs] later, at most one per
+ * [minGapMs]. "Maybe missed something" (reconnect, tab visible again, the fallback tick while the
+ * socket is down) refetches at once. The page still does its own initial load.
+ */
+export function useLiveRefetch<T = unknown>(topics: EventTopic | EventTopic[], fn: () => void, options: LiveRefetchOptions<T> = {}): void {
+  const { enabled = true, fallbackMs = 10_000, delayMs = 1_000, filter } = options;
+  const minGapMs = options.minGapMs ?? delayMs;
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const list = Array.isArray(topics) ? topics : [topics];
+  const key = list.join(',');
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last = Date.now(); // the page loads on mount
+    const run = () => { timer = undefined; last = Date.now(); fnRef.current(); };
+    const handler = (data: unknown | null) => {
+      if (data == null) {
+        clearTimeout(timer);
+        timer = undefined;
+        if (Date.now() - last >= RESYNC_GRACE_MS) run();
+        return;
+      }
+      if (filterRef.current && !filterRef.current(data as T)) return;
+      if (timer) return;
+      timer = setTimeout(run, Math.max(delayMs, last + minGapMs - Date.now()));
+    };
+    const offs = key.split(',').map((t) => live.onEvent(t, handler, fallbackMs));
+    return () => { offs.forEach((off) => off()); clearTimeout(timer); };
+  }, [key, enabled, fallbackMs, delayMs, minGapMs]);
+}
+
+/** The shared socket's connection state, for the Live/Polling indicator. */
+export function useLiveState(): LiveState {
+  return useSyncExternalStore((cb) => live.onState(cb), () => live.state);
+}
+
+// ---- plain GETs from api.ts over the socket ----
+
+const SEGMENT = /^[A-Za-z0-9._~%:@!$&'()*+,;=-]+$/;
+
+/** Client-side copy of the server's `allowedPath`: anything else would come back as a 400. */
+export function socketPath(path: string): boolean {
+  if (!path.startsWith('/api/') || path.length > 512) return false;
+  if (path === '/api/ws' || (path.startsWith('/api/auth/') && path !== '/api/auth/me')) return false;
+  return path.slice(1).split('/').every((seg) => {
+    if (!seg || !SEGMENT.test(seg)) return false;
+    let decoded: string;
+    try { decoded = decodeURIComponent(seg); } catch { return false; }
+    return decoded !== '.' && decoded !== '..' && !decoded.includes('/') && !decoded.includes('\\');
+  });
+}
+
+/** "/api/x?a=1&b=2&b=3" → ["/api/x", {a: "1", b: ["2", "3"]}] — the socket takes the query apart. */
+export function splitQuery(url: string): [string, Query | undefined] {
+  const i = url.indexOf('?');
+  if (i < 0) return [url, undefined];
+  const query: Record<string, string | string[]> = {};
+  new URLSearchParams(url.slice(i + 1)).forEach((v, k) => {
+    const prev = query[k];
+    query[k] = prev === undefined ? v : Array.isArray(prev) ? [...prev, v] : [prev, v];
+  });
+  return [url.slice(0, i), query];
+}
+
+/** Route api.ts's plain GETs through [client] while it is connected. */
+export function socketGetVia(client: LiveClient) {
+  return (url: string): Promise<unknown> | null => {
+    if (!client.connected) return null;
+    const [path, query] = splitQuery(url);
+    if (!socketPath(path)) return null;
+    return client.get(path, query);
+  };
+}
+
+registerSocketGet(socketGetVia(live));

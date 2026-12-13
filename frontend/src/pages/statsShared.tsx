@@ -138,7 +138,7 @@ export function RangeControls({ days, onDays, endDate, onEndDate, mode, onMode, 
       ]} />
       {isLive ? (
         <div className="daterange">
-          <span className="live-badge" title={`Refreshes every ${LIVE_REFRESH_MS / 1000}s while this tab is visible`}>
+          <span className="live-badge" title={`Refreshes as new usage lands (every ${LIVE_REFRESH_MS / 1000}s while live updates are unavailable)`}>
             <span className="live-dot" aria-hidden="true" />Live
           </span>
         </div>

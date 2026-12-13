@@ -10,6 +10,7 @@ import {
 } from './statsShared';
 import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '../ui';
 import { SkeletonChartRow, SkeletonControls, SkeletonTable } from '../Skeleton';
+import { useLiveRefetch } from '../live';
 
 export function Stats({ user }: { user: UserDto }) {
   const canStats = has(user, 'STATS_VIEW');
@@ -33,22 +34,31 @@ export function Stats({ user }: { user: UserDto }) {
   const [hiddenKinds, setHiddenKinds] = useState<Set<string>>(new Set());
   const [selAcct, setSelAcct] = useState<number | null>(null);
 
-  async function load() {
+  // Usage-driven data: refetched when a request is recorded.
+  async function loadUsage() {
     try {
       if (canStats) {
-        const [d, w, wd, t, s, m] = await Promise.all([
-          api.statsDaily(days, endDate), api.statsWindows(days, endDate),
-          api.statsWindowDaily(days, endDate),
-          api.statsTokens(days, endDate), api.statsSummary(), api.statsModels(),
+        const [d, t, s, m] = await Promise.all([
+          api.statsDaily(days, endDate), api.statsTokens(days, endDate), api.statsSummary(), api.statsModels(),
         ]);
-        setDaily(d); setWindows(w); setWinDaily(wd); setTokens(t); setSummary(s); setModels(m);
+        setDaily(d); setTokens(t); setSummary(s); setModels(m);
       }
       if (canRecent) setRecent(await api.statsRecent());
       setErr(null);
     } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [endDate, days]);
-  useEffect(() => { const t = setInterval(load, 10000); return () => clearInterval(t); /* eslint-disable-line */ }, [endDate, days]);
+  // Window readings: refetched when an account's limits move.
+  async function loadWindows() {
+    if (!canStats) return;
+    try {
+      const [w, wd] = await Promise.all([api.statsWindows(days, endDate), api.statsWindowDaily(days, endDate)]);
+      setWindows(w); setWinDaily(wd);
+    } catch (e: any) { setErr(e.message); }
+  }
+  useEffect(() => { loadUsage(); loadWindows(); /* eslint-disable-next-line */ }, [endDate, days]);
+  // pushes instead of the old 10s poll, which stays as the fallback while the socket is down
+  useLiveRefetch('usage', loadUsage, { fallbackMs: 10_000, minGapMs: 5_000 });
+  useLiveRefetch('limits', loadWindows, { enabled: canStats, fallbackMs: 10_000, minGapMs: 5_000 });
 
   // accounts present across any dataset, for the per-account picker
   const accountList = useMemo(() => {
@@ -111,7 +121,7 @@ export function Stats({ user }: { user: UserDto }) {
     <div className="main-inner">
       <div className="page-head">
         <div><h1>Statistics</h1><p className="sub">Usage across the account pool.</p></div>
-        {has(user, 'ADMIN') && <button className="ghost danger-hover" onClick={async () => { if (confirm('Reset usage statistics for ALL users?')) { await api.resetAllStats(); load(); } }}>Reset all stats</button>}
+        {has(user, 'ADMIN') && <button className="ghost danger-hover" onClick={async () => { if (confirm('Reset usage statistics for ALL users?')) { await api.resetAllStats(); loadUsage(); loadWindows(); } }}>Reset all stats</button>}
       </div>
 
       {/* first load only — the 10s poll must never flip live numbers back to placeholders */}

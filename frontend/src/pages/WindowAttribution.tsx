@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SERIES_COLORS } from '../Chart';
 import { api, AttributionPeriod, UserDto, WindowAttribution } from '../api';
+import { useLiveRefetch } from '../live';
 import './window-attribution.css';
 
 function percent(value: number): string {
@@ -173,12 +174,11 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
       }
     }
     load();
-    // Hidden tabs skip polling; a refresh runs as soon as the tab becomes visible again.
-    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') load(); }, 30_000);
-    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { stopped = true; controller?.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { stopped = true; controller?.abort(); };
   }, [refresh]);
+  // Re-read when a window reading moves (a 30-day computation: at most every 15s), every 30s
+  // while the socket is down. Hidden tabs do neither and refresh as soon as they are visible again.
+  useLiveRefetch('limits', () => setRefresh((r) => r + 1), { fallbackMs: 30_000, delayMs: 1_000, minGapMs: 15_000 });
   const account = data?.accounts.find((a) => a.accountId === accountId) ?? defaultAccount(data?.accounts ?? []);
   return <section className="attribution-block" aria-label="Window attribution">
     <div className="section-head">
@@ -191,7 +191,7 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
         {data.accounts.map((a) => <option key={a.accountId} value={a.accountId}>{a.accountName} · {a.provider} · #{a.accountId}</option>)}
       </select>
     </label>}
-    {updatedAt && <p className="hint">Updated {timestamp(updatedAt)} · Generated {timestamp(data!.generatedAt)} · Refreshes every 30s</p>}
+    {updatedAt && <p className="hint">Updated {timestamp(updatedAt)} · Generated {timestamp(data!.generatedAt)} · Refreshes when limits change</p>}
     {error && <div className="err" role="alert">Could not refresh attribution: {error}.{data && ' Showing last successful data.'}</div>}
     {!data && !error && <p className="hint" role="status">Loading window attribution…</p>}
     {data?.accounts.length === 0 && <p className="hint">No shared accounts with quota windows.</p>}

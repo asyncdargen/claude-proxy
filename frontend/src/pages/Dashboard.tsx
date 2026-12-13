@@ -3,6 +3,7 @@ import { AccountDto, api, GroupDto, has, PoolStats, UserDto } from '../api';
 import { AccountEditModal, AccountsTable, AddAccountModal, globalAccountApi, GroupsModal, PoolCards, RefreshAllConfirm, bulkRefreshMs } from '../accounts';
 import { SkeletonCards, SkeletonTable } from '../Skeleton';
 import { WindowAttributionBlock } from './WindowAttribution';
+import { LimitEvent, UsageEvent as LiveUsageEvent, useLiveRefetch, useLiveTopic } from '../live';
 
 export function Dashboard({ user }: { user: UserDto }) {
   const [stats, setStats] = useState<PoolStats | null>(null);
@@ -17,19 +18,17 @@ export function Dashboard({ user }: { user: UserDto }) {
   const canManage = canViewAccounts && has(user, 'ACCOUNTS_MANAGE');
   const refreshing = refreshingUntil > Date.now();
 
-  async function load() {
-    try {
-      setStats(await api.accounts());
-      setGroups(await api.groups().catch(() => []));
-      setErr(null);
-    } catch (e: any) { setErr(e.message); }
-  }
+  // The `pool` topic pushes this very payload (GET /api/accounts) on every change; polled every 5s
+  // while the socket is down. Writes below set the answer they get back until the next push.
+  const pool = useLiveTopic<PoolStats>('pool', api.accounts, 5000, canViewAccounts);
+  useEffect(() => { if (pool.data) { setStats(pool.data); setErr(null); } }, [pool.data]);
+  useEffect(() => { if (pool.error) setErr(pool.error); }, [pool.error]);
+  // Groups change only through the groups dialog, which hands its result back.
   useEffect(() => {
-    if (!canViewAccounts) return;
-    load(); const t = setInterval(load, 5000); return () => clearInterval(t);
+    if (canViewAccounts) api.groups().then(setGroups).catch(() => {});
   }, [canViewAccounts]);
 
-  // The server probes in the background, one account at a time; the 5s poll shows readings landing.
+  // The server probes in the background, one account at a time; pool pushes show readings landing.
   async function refreshAll() {
     const n = stats?.accounts.length ?? 0;
     setRefreshingUntil(Date.now() + bulkRefreshMs(n));
@@ -102,7 +101,13 @@ function UserAccountsSection({ activeAccountId }: { activeAccountId: number | nu
   async function load() {
     try { setAccounts((await api.personalAccounts()).accounts); setErr(null); } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { load(); const t = setInterval(load, 15_000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); }, []);
+  // Readings change on limit updates of these accounts, spend on new usage; 15s polls while the
+  // socket is down. A limits event for a shared account can't change this table.
+  useLiveRefetch<LimitEvent | LiveUsageEvent>(['limits', 'usage'], load, {
+    fallbackMs: 15_000, minGapMs: 5_000,
+    filter: (e) => !('accountId' in e) || !accounts || accounts.some((a) => a.id === e.accountId),
+  });
 
   const owner = (a: AccountDto) => a.ownerId!;
   async function act(fn: () => Promise<unknown>) {
