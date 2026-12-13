@@ -50,6 +50,7 @@ const ICON_PATHS: Record<string, ReactNode> = {
   ask: (<><circle cx="12" cy="12" r="9" /><path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.9c-.6.2-.9.8-.9 1.4v.4" /><path d="M12 17h.01" /></>),
   model: (<><path d="M12 3.2 14 8l4.8 2-4.8 2L12 16.8 10 12 5.2 10 10 8z" /><path d="M18.5 15.5 19 17l1.5.5L19 18l-.5 1.5L18 18l-1.5-.5L18 17z" /></>),
   area: (<><path d="M3 16c3 0 3-6 6-6s4 4 6 4 3-5 6-5" /><path d="M3 20h18" /></>),
+  lines: (<><path d="M3 17l5-6 4 3 5-8 4 4" /><path d="M3 12l5 3 4-5 5 4 4-2" /></>),
 };
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
@@ -166,11 +167,11 @@ export function ThemeToggle() {
 }
 
 /* ---------------------------------------------------------------- chart mode
-   Bars vs smooth stacked area for the Spend/Tokens charts — a display preference, so it
+   Bars vs smooth stacked area vs unstacked lines for the Spend/Tokens charts — a display preference, so it
    sticks across reloads like the theme choice. */
 const CHART_MODE_KEY = 'cp-chart-mode';
 export function getStoredChartMode(): ChartMode {
-  try { const v = localStorage.getItem(CHART_MODE_KEY); if (v === 'bars' || v === 'area') return v; } catch { /* ignore */ }
+  try { const v = localStorage.getItem(CHART_MODE_KEY); if (v === 'bars' || v === 'area' || v === 'lines') return v; } catch { /* ignore */ }
   return 'bars';
 }
 export function useChartMode(): [ChartMode, (m: ChartMode) => void] {

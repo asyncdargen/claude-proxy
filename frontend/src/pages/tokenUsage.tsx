@@ -1,9 +1,11 @@
 // Per-inbound-token usage: the "Your tokens" table with all-time token/cost totals, plus
 // daily cost + tokens charts stacked per token. Shared by the Proxy Tokens (source="proxy")
 // and API Routing (source="routing") pages, and reused by the My Stats / User Stats views.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtTokens, fmtUsd, ProxyTokenDto, TokenUsage, TokenUsageSeries } from '../api';
 import { ChartMode, SERIES_COLORS, StackedChart } from '../Chart';
+import { bucketUnit, fmtBucketSpan, fmtBucketTime, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../live';
+import { useChartMode } from '../ui';
 import { Legend, RangeControls, todayLocal } from './statsShared';
 
 export function seriesLabel(s: TokenUsageSeries): string {
@@ -18,7 +20,15 @@ export function usageItems(data: TokenUsage | null) {
     .map((s, i) => ({ key: String(s.tokenId ?? 'none'), label: seriesLabel(s), color: SERIES_COLORS[i % SERIES_COLORS.length], s }));
 }
 
-/** The Spend/Tokens/Requests per-day stacked charts for one datapath's per-token series. */
+/** Axis + tooltip label formatters for a live payload (ISO bucket starts on the viewer's clock);
+    empty for day payloads, whose date labels the chart formats itself. */
+export function liveLabels(bucketSeconds?: number | null): { xLabel?: (d: string) => string; tipLabel?: (d: string) => string } {
+  if (!bucketSeconds) return {};
+  return { xLabel: fmtBucketTime, tipLabel: (d) => fmtBucketSpan(d, bucketSeconds) };
+}
+
+/** The Spend/Tokens/Requests charts for one datapath's per-token series — per day, or per live
+    bucket when the payload carries `bucketSeconds`. */
 export function TokenUsageChartsRow({ data, mode }: { data: TokenUsage; mode: ChartMode }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const items = useMemo(() => usageItems(data), [data]);
@@ -30,10 +40,12 @@ export function TokenUsageChartsRow({ data, mode }: { data: TokenUsage; mode: Ch
     setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   }
 
+  const unit = bucketUnit(data.bucketSeconds);
+  const labels = liveLabels(data.bucketSeconds);
   const charts: { title: string; pick: (s: TokenUsageSeries) => number[]; fmt: (n: number) => string }[] = [
-    { title: 'Spend per day', pick: (s) => s.cost, fmt: fmtUsd },
-    { title: 'Tokens per day', pick: (s) => s.tokens, fmt: fmtTokens },
-    { title: 'Requests per day', pick: (s) => s.requests, fmt: (n) => n.toLocaleString() },
+    { title: `Spend per ${unit}`, pick: (s) => s.cost, fmt: fmtUsd },
+    { title: `Tokens per ${unit}`, pick: (s) => s.tokens, fmt: fmtTokens },
+    { title: `Requests per ${unit}`, pick: (s) => s.requests, fmt: (n) => n.toLocaleString() },
   ];
 
   return (
@@ -41,7 +53,7 @@ export function TokenUsageChartsRow({ data, mode }: { data: TokenUsage; mode: Ch
       {charts.map((c) => (
         <div className="panel" key={c.title}>
           <div className="chart-card-head"><span className="t">{c.title}</span><span className="v">{c.fmt(sum(c.pick))}</span></div>
-          <StackedChart days={data.days} height={190} fmt={c.fmt} mode={mode}
+          <StackedChart days={data.days} height={190} fmt={c.fmt} mode={mode} {...labels}
             series={visible.map((it) => ({ name: it.label, color: it.color, values: c.pick(it.s) }))} />
           <Legend items={items} hidden={hidden} onToggle={toggle} />
         </div>
@@ -64,14 +76,19 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
   const [data, setData] = useState<TokenUsage | null>(null);
   const [days, setDays] = useState(7);
   const [endDate, setEndDate] = useState(todayLocal());
-  const [mode, setMode] = useState<ChartMode>('bars');
+  const [mode, setMode] = useChartMode();
+  const [live, setLive] = useState<LiveRange | null>(null);
 
-  useEffect(() => {
-    let gone = false;
-    api.tokenUsage(source, days, endDate).then((d) => { if (!gone) setData(d); }).catch(() => {});
-    return () => { gone = true; };
-    // `tokens` in deps: a token created/deleted on the page should refresh attribution.
-  }, [source, days, endDate, tokens.length]);
+  // `seq` drops a slow response that lands after the range already changed (or a newer poll).
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const my = ++seq.current;
+    api.tokenUsage(source, days, endDate, live ?? undefined)
+      .then((d) => { if (my === seq.current) setData(d); }).catch(() => {});
+  }, [source, days, endDate, live]);
+  // `tokens` in deps: a token created/deleted on the page should refresh attribution.
+  useEffect(() => { load(); return () => { seq.current++; }; }, [load, tokens.length]);
+  useLiveRefresh(live != null, LIVE_REFRESH_MS, load);
 
   // All-time totals per existing token, for the table columns.
   const totals = useMemo(() => {
@@ -127,7 +144,8 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
       {hasUsage && data && (
         <>
           <h2>Usage by token</h2>
-          <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode} />
+          <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode}
+            live={live} onLive={setLive} />
           <TokenUsageChartsRow data={data} mode={mode} />
         </>
       )}

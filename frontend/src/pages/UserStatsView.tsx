@@ -1,18 +1,19 @@
 // The full per-user statistics view: headline cards, daily/token/window charts, per-inbound-token
 // breakdowns for both datapaths, per-model table and recent requests — all filterable by source
 // (proxy | routing | both). Rendered as "My Stats" (userId=null) and as the admin per-user view.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, DailyStats, fmtTokens, fmtUntilUtcMidnight, fmtUsd, McpUsage, MyStats as MyStatsDto,
+  api, DailyStats, fmtTokens, fmtUntilUtcMidnight, fmtUsd, LiveStats, McpUsage, MyStats as MyStatsDto,
   StatsSource, TokenKindSeries, TokenStats, TokenUsage, WindowDaily, WindowStats,
 } from '../api';
+import { bucketUnit, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../live';
 import { LineChart, SERIES_COLORS, StackedChart } from '../Chart';
 import {
   CacheWriteCell, fmtEventTs, Legend, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
   TOKEN_KINDS, W5H, WindowBurnCharts, WWK,
 } from './statsShared';
 import { Segmented, Select, useChartMode } from '../ui';
-import { TokenUsageChartsRow, usageItems } from './tokenUsage';
+import { liveLabels, TokenUsageChartsRow, usageItems } from './tokenUsage';
 import { ChartMode } from '../Chart';
 import { SkeletonChartRow, SkeletonControls, SkeletonStatsPage } from '../Skeleton';
 
@@ -55,7 +56,28 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   }
   useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); /* eslint-disable-line */ }, [userId, sourceSel]);
 
+  // sub-day live range (null = the day ranges above); spend/tokens + per-token charts follow it
+  const [live, setLive] = useState<LiveRange | null>(null);
+  const [liveData, setLiveData] = useState<LiveStats | null>(null);
+  const liveSeq = useRef(0);
+  const loadLive = useCallback(() => {
+    if (live == null) return;
+    const my = ++liveSeq.current;
+    api.userStatsLive(userId, live, source)
+      .then((d) => { if (my === liveSeq.current) setLiveData(d); })
+      .catch((e: any) => setErr(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, live, sourceSel]);
+  useEffect(() => {
+    setLiveData(null);
+    loadLive();
+    return () => { liveSeq.current++; };
+  }, [loadLive]);
+  useLiveRefresh(live != null, LIVE_REFRESH_MS, loadLive);
+
   async function loadCharts() {
+    // a live range refreshes on its own clock; the day charts are hidden meanwhile
+    if (live != null) return;
     try {
       const [d, t, w, wd] = await Promise.all([
         api.userStatsDaily(userId, days, endDate, source),
@@ -66,8 +88,8 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
       setDaily(d); setTokens(t); setWindows(w); setWinDaily(wd);
     } catch (e: any) { setErr(e.message); }
   }
-  useEffect(() => { loadCharts(); /* eslint-disable-next-line */ }, [userId, days, endDate, sourceSel]);
-  useEffect(() => { const t = setInterval(loadCharts, 10000); return () => clearInterval(t); /* eslint-disable-line */ }, [userId, days, endDate, sourceSel]);
+  useEffect(() => { loadCharts(); /* eslint-disable-next-line */ }, [userId, days, endDate, sourceSel, live]);
+  useEffect(() => { const t = setInterval(loadCharts, 10000); return () => clearInterval(t); /* eslint-disable-line */ }, [userId, days, endDate, sourceSel, live]);
 
   // personal accounts seen across any dataset — drives the per-account picker + window section
   const accountList = useMemo(() => {
@@ -104,12 +126,23 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   const zerosD = (daily?.days ?? []).map(() => 0);
   const emptyKinds: TokenKindSeries = { input: zerosD, output: zerosD, cacheRead: zerosD, cacheWrite: zerosD };
 
-  const spendTotal = daily ? daily.totalCost.reduce((a, b) => a + b, 0) : 0;
-  const tokenTopSrc: TokenKindSeries = tokens
-    ? (modelFilter === '' ? tokens.total : (tokens.perModel.find((m) => m.model === modelFilter) ?? tokens.total))
-    : emptyKinds;
+  // Spend + Tokens panels read the live grid while a sub-day range is picked, the days otherwise.
+  const isLive = live != null;
+  const zerosL = (liveData?.buckets ?? []).map(() => 0);
+  const topDays = isLive ? (liveData?.buckets ?? []) : (daily?.days ?? []);
+  const topCost = isLive ? (liveData?.cost ?? []) : (daily?.totalCost ?? []);
+  const topTokens = isLive
+    ? (liveData ? { total: liveData.total, perModel: liveData.perModel, models: liveData.models } : null)
+    : tokens;
+  const topEmpty: TokenKindSeries = isLive ? { input: zerosL, output: zerosL, cacheRead: zerosL, cacheWrite: zerosL } : emptyKinds;
+  const topLabels = isLive ? liveLabels(liveData?.bucketSeconds) : {};
+  const unit = isLive ? bucketUnit(liveData?.bucketSeconds) : 'day';
+  const spendTotal = topCost.reduce((a, b) => a + b, 0);
+  const tokenTopSrc: TokenKindSeries = topTokens
+    ? (modelFilter === '' ? topTokens.total : (topTokens.perModel.find((m) => m.model === modelFilter) ?? topTokens.total))
+    : topEmpty;
   const tokenTotal = sumKinds(tokenTopSrc);
-  const modelOptions = [{ value: '', label: 'All models' }, ...(tokens?.models ?? []).map((m) => ({ value: m, label: m }))];
+  const modelOptions = [{ value: '', label: 'All models' }, ...(topTokens?.models ?? []).map((m) => ({ value: m, label: m }))];
   function toggleKind(k: string) {
     setHiddenKinds((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
   }
@@ -159,27 +192,28 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
       {daily && (
         <>
           {/* control bar — drives every chart at once */}
-          <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode} />
+          <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode}
+            live={live} onLive={setLive} />
 
           {/* row 1 — usage (Spend + Tokens); window is per personal account */}
           <div className="chart-row">
             <div className="panel">
-              <div className="chart-card-head"><span className="t">Spend per day{srcHint}</span><span className="v">{fmtUsd(spendTotal)}</span></div>
-              <StackedChart days={daily.days} height={190} fmt={fmtUsd} mode={mode}
-                series={[{ name: 'Total', color: SERIES_COLORS[0], values: daily.totalCost }]} />
+              <div className="chart-card-head"><span className="t">Spend per {unit}{srcHint}</span><span className="v">{fmtUsd(spendTotal)}</span></div>
+              <StackedChart days={topDays} height={190} fmt={fmtUsd} mode={mode} {...topLabels}
+                series={[{ name: 'Total', color: SERIES_COLORS[0], values: topCost }]} />
             </div>
 
             <div className="panel">
               <div className="chart-card-head">
-                <span className="t">Tokens per day{srcHint}</span>
+                <span className="t">Tokens per {unit}{srcHint}</span>
                 <Select ariaLabel="Filter by model" value={modelFilter} onChange={setModelFilter} options={modelOptions} minWidth={120} />
               </div>
-              <StackedChart days={daily.days} series={tokenSeries(tokenTopSrc, hiddenKinds)} height={190} fmt={fmtTokens} mode={mode} />
+              <StackedChart days={topDays} series={tokenSeries(tokenTopSrc, hiddenKinds)} height={190} fmt={fmtTokens} mode={mode} {...topLabels} />
               <Legend items={TOKEN_KINDS.map((k) => ({ key: k.key, label: k.label, color: k.color }))} hidden={hiddenKinds} onToggle={toggleKind} />
               <div className="hint" style={{ marginTop: 6 }}>Total tokens: <b style={{ color: 'var(--text)' }}>{fmtTokens(tokenTotal)}</b></div>
             </div>
 
-            {hasAccounts && windows && (
+            {!isLive && hasAccounts && windows && (
               <div className="panel">
                 <div className="chart-card-head">
                   <span className="t">Window utilization</span>
@@ -197,7 +231,13 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
           </div>
 
           {/* how much of each limit window the personal accounts burned per day (resets included) */}
-          {hasAccounts && winDaily && (
+          {isLive && (
+            <p className="hint" style={{ marginTop: 0 }}>
+              Live view: window, MCP and per-account charts are per day — pick 7d or longer to see them.
+            </p>
+          )}
+
+          {!isLive && hasAccounts && winDaily && (
             <>
               <h2>Window spend per day</h2>
               <WindowBurnCharts data={winDaily} mode={mode}
@@ -207,19 +247,19 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
 
           {/* per-inbound-token breakdowns — one block per datapath, following the source filter */}
           {(sourceSel === 'all' || sourceSel === 'proxy') && (
-            <PerTokenBlock userId={userId} source="proxy" title="By proxy token" days={days} endDate={endDate} mode={mode} />
+            <PerTokenBlock userId={userId} source="proxy" title="By proxy token" days={days} endDate={endDate} mode={mode} live={live} />
           )}
           {(sourceSel === 'all' || sourceSel === 'routing') && (
-            <PerTokenBlock userId={userId} source="routing" title="By routing token" days={days} endDate={endDate} mode={mode} />
+            <PerTokenBlock userId={userId} source="routing" title="By routing token" days={days} endDate={endDate} mode={mode} live={live} />
           )}
 
           {/* MCP tool calls — Claude Code datapath only, so hidden under the other filters */}
-          {(sourceSel === 'all' || sourceSel === 'proxy') && (
+          {!isLive && (sourceSel === 'all' || sourceSel === 'proxy') && (
             <McpBlock userId={userId} days={days} endDate={endDate} mode={mode} />
           )}
 
           {/* per-account — pick one personal account, see its three charts */}
-          {hasAccounts && (
+          {!isLive && hasAccounts && (
             <>
               <div className="section-head">
                 <h2 style={{ margin: 0 }}>Per account</h2>
@@ -415,16 +455,19 @@ function splitMcpName(name: string): [string, string] {
 }
 
 /** One datapath's per-inbound-token breakdown: totals table + stacked per-token charts. */
-function PerTokenBlock({ userId, source, title, days, endDate, mode }: {
+function PerTokenBlock({ userId, source, title, days, endDate, mode, live }: {
   userId: number | null; source: 'proxy' | 'routing'; title: string;
-  days: number; endDate: string; mode: ChartMode;
+  days: number; endDate: string; mode: ChartMode; live: LiveRange | null;
 }) {
   const [data, setData] = useState<TokenUsage | null>(null);
-  useEffect(() => {
-    let gone = false;
-    api.userTokenUsage(userId, source, days, endDate).then((d) => { if (!gone) setData(d); }).catch(() => {});
-    return () => { gone = true; };
-  }, [userId, source, days, endDate]);
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const my = ++seq.current;
+    api.userTokenUsage(userId, source, days, endDate, live ?? undefined)
+      .then((d) => { if (my === seq.current) setData(d); }).catch(() => {});
+  }, [userId, source, days, endDate, live]);
+  useEffect(() => { load(); return () => { seq.current++; }; }, [load]);
+  useLiveRefresh(live != null, LIVE_REFRESH_MS, load);
 
   const items = useMemo(() => usageItems(data), [data]);
   if (!data || items.length === 0) return null;

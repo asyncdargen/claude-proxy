@@ -4,6 +4,7 @@ import { ReactNode, useState } from 'react';
 import { ChartMode, Series, SERIES_COLORS, StackedChart } from '../Chart';
 import { fmtWindowPct, TokenKindSeries, UsageEvent, WindowDaily } from '../api';
 import { Icon, NumberInput, Segmented } from '../ui';
+import { LIVE_RANGES, LIVE_REFRESH_MS, LiveRange } from '../live';
 
 export const W5H = '#5a7fb0';
 export const WWK = '#c96442';
@@ -89,31 +90,42 @@ export function tokenSeries(src: TokenKindSeries, hidden: Set<string>): Series[]
 }
 
 /** Shared time-series control bar for the Statistics + My Stats pages: period presets
-    (7/30/90 + a custom day count), the bars/area chart-mode toggle, and prev/next date
-    navigation. Drives every chart on the page at once. `maxDays` mirrors the backend cap. */
-export function RangeControls({ days, onDays, endDate, onEndDate, mode, onMode, maxDays = 90 }: {
+    (7/30/90 + a custom day count), the bars/area/lines chart-mode toggle, and prev/next date
+    navigation. Drives every chart on the page at once. `maxDays` mirrors the backend cap.
+    With `onLive`, sub-day presets (1h/6h/1d) lead the row; picking one hides the date navigation
+    (a live range always ends now) and shows the Live marker. */
+export function RangeControls({ days, onDays, endDate, onEndDate, mode, onMode, maxDays = 90, live = null, onLive }: {
   days: number; onDays: (d: number) => void;
   endDate: string; onEndDate: (d: string) => void;
   mode: ChartMode; onMode: (m: ChartMode) => void;
   maxDays?: number;
+  live?: LiveRange | null; onLive?: (r: LiveRange | null) => void;
 }) {
   const PRESETS = [7, 30, 90];
   const [showCustom, setShowCustom] = useState(!PRESETS.includes(days));
   const atToday = endDate >= todayLocal();
   const rangeStart = shiftDate(endDate, -(days - 1));
+  const isLive = onLive != null && live != null;
   return (
     <div className="controlbar">
       <div className="segmented" role="group">
-        {PRESETS.map((p) => (
-          <button key={p} type="button" aria-pressed={!showCustom && days === p}
-            className={'seg' + (!showCustom && days === p ? ' active' : '')}
-            onClick={() => { setShowCustom(false); onDays(p); }}>{p}d</button>
+        {onLive && LIVE_RANGES.map((r) => (
+          <button key={r.value} type="button" aria-pressed={live === r.value}
+            className={'seg' + (live === r.value ? ' active' : '')}
+            onClick={() => onLive(r.value)}>{r.label}</button>
         ))}
-        <button type="button" aria-pressed={showCustom}
-          className={'seg' + (showCustom ? ' active' : '')}
-          onClick={() => setShowCustom(true)}>Custom</button>
+        {PRESETS.map((p) => {
+          const on = !isLive && !showCustom && days === p;
+          return (
+            <button key={p} type="button" aria-pressed={on} className={'seg' + (on ? ' active' : '')}
+              onClick={() => { setShowCustom(false); onLive?.(null); onDays(p); }}>{p}d</button>
+          );
+        })}
+        <button type="button" aria-pressed={!isLive && showCustom}
+          className={'seg' + (!isLive && showCustom ? ' active' : '')}
+          onClick={() => { setShowCustom(true); onLive?.(null); }}>Custom</button>
       </div>
-      {showCustom && (
+      {!isLive && showCustom && (
         <span className="custom-days">
           <NumberInput value={days} min={1} max={maxDays} onChange={onDays} className="days-field" />
           <span className="hint">days</span>
@@ -122,12 +134,21 @@ export function RangeControls({ days, onDays, endDate, onEndDate, mode, onMode, 
       <Segmented<ChartMode> value={mode} onChange={onMode} options={[
         { value: 'bars', label: <><Icon name="bars" size={15} /><span>Bars</span></> },
         { value: 'area', label: <><Icon name="area" size={15} /><span>Area</span></> },
+        { value: 'lines', label: <><Icon name="lines" size={15} /><span>Lines</span></> },
       ]} />
-      <div className="daterange">
-        <button className="ghost sm" onClick={() => onEndDate(shiftDate(endDate, -days))}>← prev</button>
-        <span className="hint mono">{rangeStart} … {endDate}</span>
-        <button className="ghost sm" disabled={atToday} onClick={() => onEndDate(shiftDate(endDate, days))}>next →</button>
-      </div>
+      {isLive ? (
+        <div className="daterange">
+          <span className="live-badge" title={`Refreshes every ${LIVE_REFRESH_MS / 1000}s while this tab is visible`}>
+            <span className="live-dot" aria-hidden="true" />Live
+          </span>
+        </div>
+      ) : (
+        <div className="daterange">
+          <button className="ghost sm" onClick={() => onEndDate(shiftDate(endDate, -days))}>← prev</button>
+          <span className="hint mono">{rangeStart} … {endDate}</span>
+          <button className="ghost sm" disabled={atToday} onClick={() => onEndDate(shiftDate(endDate, days))}>next →</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -173,7 +194,9 @@ export function WindowBurnCharts({ data, mode, hint, height = 190 }: {
             <span className="t">{c.title}</span>
             <span className="v">{fmtWindowPct(sum(c.total))}</span>
           </div>
-          <StackedChart days={data.days} series={series(c.pick, c.total)} height={height} fmt={fmtWindowPct} mode={mode} />
+          {/* always stacked: the stack height is the pool total, which is the point of the chart */}
+          <StackedChart days={data.days} series={series(c.pick, c.total)} height={height} fmt={fmtWindowPct}
+            mode={mode === 'lines' ? 'area' : mode} />
           {legend.length > 1 && <Legend items={legend} />}
         </div>
       ))}

@@ -1300,8 +1300,22 @@ private fun Route.statsRoutes(pool: AccountPool) {
     get("/stats/mine/token-usage") {
         val user = call.requireUser()
         val source = if (call.parameters["source"] == "routing") "routing" else "proxy"
+        // `range=1h|6h|24h` switches to the sub-day live grid; absent = the day buckets.
+        val live = runCatching { call.livePlan() }.getOrElse {
+            return@get call.respond(HttpStatusCode.BadRequest, MessageResponse(it.message ?: "bad range"))
+        }
+        if (live != null) return@get call.respond(buildTokenUsageLive(user.id, source, live))
         val (days, endDate, zone) = call.rangeParams()
         call.respond(buildTokenUsage(user.id, source, days, endDate, zone))
+    }
+    // The caller's spend/requests/tokens on a sub-day live grid (`range` required) — the live
+    // counterpart of /stats/mine/daily + /stats/mine/tokens, same permission and source filter.
+    get("/stats/mine/live") {
+        val user = call.requireUser()
+        if (!user.canOwn()) throw org.claudeproxy.auth.ForbiddenException("Missing permission STATS_VIEW_OWN")
+        val live = runCatching { call.livePlan() }.getOrNull()
+            ?: return@get call.respond(HttpStatusCode.BadRequest, MessageResponse("range must be e.g. 1h, 6h or 24h"))
+        call.respond(buildUserLive(user.id, call.sourceParam(), live))
     }
     // Per-MCP-tool call counts for the caller (Claude Code datapath): daily series + range totals.
     get("/stats/mine/mcp") {
@@ -1384,8 +1398,20 @@ private fun Route.statsRoutes(pool: AccountPool) {
         val uid = call.parameters["id"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         val source = if (call.parameters["source"] == "routing") "routing" else "proxy"
+        val live = runCatching { call.livePlan() }.getOrElse {
+            return@get call.respond(HttpStatusCode.BadRequest, MessageResponse(it.message ?: "bad range"))
+        }
+        if (live != null) return@get call.respond(buildTokenUsageLive(uid, source, live))
         val (days, endDate, zone) = call.rangeParams()
         call.respond(buildTokenUsage(uid, source, days, endDate, zone))
+    }
+    get("/users/{id}/stats/live") {
+        call.requirePermission(Permission.USERS_MANAGE)
+        val uid = call.parameters["id"]?.toIntOrNull()
+            ?: return@get call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val live = runCatching { call.livePlan() }.getOrNull()
+            ?: return@get call.respond(HttpStatusCode.BadRequest, MessageResponse("range must be e.g. 1h, 6h or 24h"))
+        call.respond(buildUserLive(uid, call.sourceParam(), live))
     }
     get("/users/{id}/stats/mcp") {
         call.requirePermission(Permission.USERS_MANAGE)
