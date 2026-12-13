@@ -97,6 +97,7 @@ fun Route.adminRoutes(
         groupRoutes(pool)
         userRoutes(pool)
         userAccountRoutes(pool, probe)
+        personalAccountRoutes(pool, probe)
         roleRoutes()
         proxyTokenRoutes()
         routingTokenRoutes()
@@ -341,10 +342,12 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
         call.respond(buildPoolStats(pool))
     }
 
-    // Refresh live limits for every account.
+    // Refresh live limits for every shared-pool account — the ones this view lists. Personal
+    // accounts are refreshed by their owners (and the scheduler). Runs in the background, one
+    // account at a time; the response is the current state, the Dashboard's poll shows progress.
     post("/accounts/refresh-limits") {
         call.requirePermission(Permission.ACCOUNTS_VIEW)
-        probe.probeAll()
+        probe.startBulk("global", pool.snapshotGlobal().map { it.id })
         call.respond(buildPoolStats(pool))
     }
 
@@ -460,7 +463,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
     }
     post("/my/accounts/refresh-limits") {
         val user = call.requirePermission(Permission.ACCOUNTS_OWN_MANAGE)
-        pool.snapshotOwned(user.id).forEach { probe.probe(it.id) }
+        probe.startBulk("user:${user.id}", pool.snapshotOwned(user.id).map { it.id })
         call.respond(buildOwnedStats(pool, user.id))
     }
     post("/my/accounts/oauth/start") {

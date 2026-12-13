@@ -9,6 +9,11 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -32,6 +37,8 @@ import org.slf4j.LoggerFactory
 class LimitProbe(
     private val pool: AccountPool,
     private val upstreamBaseUrl: String,
+    /** Pause between accounts of a bulk refresh; injectable so tests need not sleep. */
+    private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val log = LoggerFactory.getLogger("LimitProbe")
 
@@ -157,11 +164,43 @@ class LimitProbe(
         ?: "upstream error"
 
     /** Probe every account. Returns the number that reported rate-limit headers. */
-    suspend fun probeAll(): Int {
+    suspend fun probeAll(): Int = probeSequentially(pool.snapshot().map { it.id })
+
+    /**
+     * Gap between two accounts of a bulk "refresh limits". Every subscription probe is a real
+     * inference call, and firing a whole pool of them back to back from one server IP is a burst
+     * worth spreading out — nobody is waiting on the result (it runs in the background, see
+     * [startBulk]).
+     */
+    private val bulkGapMs: Long get() = envOrProp("LIMIT_PROBE_BULK_GAP_MS")?.toLongOrNull()?.coerceAtLeast(0) ?: 750L
+
+    /** Probe [ids] strictly one after another, [gapMs] apart. Returns how many reported rate-limit headers. */
+    suspend fun probeSequentially(ids: List<Int>, gapMs: Long = bulkGapMs): Int {
         var n = 0
-        for (acc in pool.snapshot()) {
-            if (probe(acc.id) == Outcome.OBSERVED) n++
+        ids.forEachIndexed { i, id ->
+            if (i > 0 && gapMs > 0) pause(gapMs)
+            if (probe(id) == Outcome.OBSERVED) n++
         }
         return n
     }
+
+    private val bulkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bulkRunning: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * Run a bulk refresh in the background so the HTTP call answers at once: fifty accounts at
+     * ~1s each plus the gap would outlive the 60s proxy read timeout in front of `/api`. [key]
+     * names the scope (the global pool, one user's accounts); a second click while that scope is
+     * still running is a no-op rather than a second, overlapping burst. Returns false then.
+     */
+    fun startBulk(key: String, ids: List<Int>): Boolean {
+        if (ids.isEmpty() || !bulkRunning.add(key)) return false
+        bulkScope.launch {
+            try { probeSequentially(ids) } catch (e: Exception) { log.warn("Bulk refresh {} failed: {}", key, e.message) }
+            finally { bulkRunning.remove(key) }
+        }
+        return true
+    }
+
+    fun bulkRunning(key: String): Boolean = key in bulkRunning
 }

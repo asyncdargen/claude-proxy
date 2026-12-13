@@ -227,6 +227,11 @@ data class AccountDto(
     val deviceId: String?,
     val accountUuid: String? = null,
     val createdAt: String,
+    // newest limit observation for this subscription (probe or live traffic), across windows;
+    // null for API keys (no windows) and for accounts never measured
+    val limitsUpdatedAt: String? = null,
+    // owner's username — only filled by the admin "all personal accounts" listing
+    val ownerName: String? = null,
 )
 
 @Serializable

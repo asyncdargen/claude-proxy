@@ -195,7 +195,14 @@ export interface AccountDto {
   deviceId: string | null;
   accountUuid?: string | null;
   createdAt: string;
+  // newest limit observation (probe or live traffic); null for API keys and never-measured accounts
+  limitsUpdatedAt?: string | null;
+  // owner's username — only on the admin "all personal accounts" listing
+  ownerName?: string | null;
 }
+
+/** Every user's personal accounts (admin oversight). */
+export interface PersonalAccountsDto { accounts: AccountDto[]; }
 
 export interface PoolStats {
   totalAccounts: number;
@@ -554,6 +561,8 @@ export const api = {
   updateUserAccount: (uid: number, id: number, b: unknown) => req<PoolStats>('PATCH', `/api/users/${uid}/accounts/${id}`, b),
   shareUserAccount: (uid: number, id: number, until: string | null) => req<PoolStats>('PUT', `/api/users/${uid}/accounts/${id}/share`, { until }),
   deleteUserAccount: (uid: number, id: number) => req<PoolStats>('DELETE', `/api/users/${uid}/accounts/${id}`),
+  personalAccounts: () => req<PersonalAccountsDto>('GET', '/api/personal-accounts'),
+  refreshUserAccount: (uid: number, id: number) => req<PersonalAccountsDto>('POST', `/api/users/${uid}/accounts/${id}/refresh-limits`),
 
   groups: () => req<GroupDto[]>('GET', '/api/groups'),
   createGroup: (name: string) => req<GroupDto[]>('POST', '/api/groups', { name }),
@@ -824,13 +833,15 @@ export function fmtUntilUtcMidnight(now: Date = new Date()): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-export function fmtReset(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  const diff = d.getTime() - Date.now();
-  if (diff <= 0) return 'now';
-  const h = Math.floor(diff / 3_600_000);
-  const m = Math.floor((diff % 3_600_000) / 60_000);
+/**
+ * A positive span as "4d 21h 35m" / "3h 5m" / "12m". Days appear from 24h on: a weekly reset
+ * read as "119h 49m" made people do the division in their head.
+ */
+export function fmtDuration(ms: number): string {
+  const d = Math.floor(ms / 86_400_000);
+  const h = Math.floor((ms % 86_400_000) / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
 }
@@ -858,3 +869,9 @@ export const runtimeSettingsApi = {
     req<RuntimeSettingDto>('PUT', `/api/settings/runtime/${encodeURIComponent(key)}`, { value }),
   reset: (key: string) => req<RuntimeSettingDto>('DELETE', `/api/settings/runtime/${encodeURIComponent(key)}`),
 };
+export function fmtReset(iso: string | null, now: number = Date.now()): string {
+  if (!iso) return '—';
+  const diff = new Date(iso).getTime() - now;
+  if (diff <= 0) return 'now';
+  return fmtDuration(diff);
+}
