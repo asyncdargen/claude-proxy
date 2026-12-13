@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtTokens, fmtUsd, ProxyTokenDto, TokenUsage, TokenUsageSeries } from '../api';
 import { ChartMode, SERIES_COLORS, StackedChart } from '../Chart';
 import { bucketUnit, fmtBucketSpan, fmtBucketTime, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../liveRange';
-import { useChartMode } from '../ui';
+import { fmtDate, ListSearch, Pager, PAGE, useChartMode, usePaged } from '../ui';
 import { Legend, RangeControls, todayLocal } from './statsShared';
 
 export function seriesLabel(s: TokenUsageSeries): string {
@@ -98,31 +98,46 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
   }, [data]);
 
   const hasUsage = usageItems(data).length > 0;
+  const list = usePaged(tokens, (t, q) =>
+    t.name.toLowerCase().includes(q) || (t.defaultModel ?? '').toLowerCase().includes(q), PAGE);
 
   return (
     <>
-      <h2>Your tokens</h2>
+      <div className="section-head">
+        <h2>Your tokens</h2>
+        {tokens.length > PAGE && (
+          <ListSearch value={list.q} onChange={list.setQ} placeholder="Search tokens…"
+            count={list.q ? `${list.matched} / ${list.total}` : undefined} />
+        )}
+      </div>
       <div className="tablewrap">
-        <table>
-          <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th>Tokens</th><th>Cost</th><th></th></tr></thead>
+        <table className="rtable">
+          <thead>
+            <tr>
+              <th>Name</th><th className="col-lg">Created</th><th className="col-md">Last used</th>
+              <th className="num">Tokens</th><th className="num">Cost</th><th><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
           <tbody>
-            {tokens.map((t) => {
+            {list.rows.map((t) => {
               const u = totals.get(t.id);
               return (
-                <tr key={t.id}>
-                  <td>
-                    <span className={t.enabled ? undefined : 'hint'}>{t.name}</span>
-                    {!t.enabled && <span className="badge muted" style={{ marginLeft: 8 }}>disabled</span>}
-                    {t.service && <span className="badge muted" style={{ marginLeft: 8 }} title="Shown apart from you in window attribution">service</span>}
-                    {t.systemPrompt && <span className="badge accent" style={{ marginLeft: 8 }} title={t.systemPrompt}>prompt</span>}
-                    {t.defaultModel && <span className="badge accent mono" style={{ marginLeft: 8 }} title="Every request of this token runs on this model">{t.defaultModel}</span>}
+                <tr key={t.id} className={t.enabled ? undefined : 'off'}>
+                  <td className="cell-main cell-wrap">
+                    <div className="name-line">
+                      <span className="trunc" title={t.name}>{t.name}</span>
+                      {!t.enabled && <span className="badge muted">disabled</span>}
+                      {t.service && <span className="badge muted" title="Shown apart from you in window attribution">service</span>}
+                      {t.systemPrompt && <span className="badge accent" title={t.systemPrompt}>prompt</span>}
+                      {t.defaultModel && <span className="badge accent mono trunc" title={`Every request of this token runs on ${t.defaultModel}`}>{t.defaultModel}</span>}
+                    </div>
                   </td>
-                  <td className="hint">{new Date(t.createdAt).toLocaleString()}</td>
-                  <td className="hint">{t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'never'}</td>
-                  <td>{u ? fmtTokens(u.totalTokens) : '—'}</td>
-                  <td>{u ? fmtUsd(u.totalCost) : '—'}</td>
-                  <td>
-                    <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                  <td className="hint col-lg" data-label="Created">{fmtDate(t.createdAt)}</td>
+                  <td className="hint col-md" data-label="Last used">{t.lastUsedAt ? fmtDate(t.lastUsedAt) : 'never'}</td>
+                  <td className="num" data-label="Tokens">{u ? fmtTokens(u.totalTokens) : '—'}</td>
+                  <td className="num" data-label="Cost">{u ? fmtUsd(u.totalCost) : '—'}</td>
+                  <td className="cell-actions">
+                    <div className="row-actions">
                       {onEdit
                         ? <button className="sm ghost" onClick={() => onEdit(t)}>Edit</button>
                         : (
@@ -136,10 +151,12 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
                 </tr>
               );
             })}
-            {tokens.length === 0 && <tr><td colSpan={6} className="hint">{emptyHint}</td></tr>}
+            {tokens.length === 0 && <tr><td colSpan={6} className="empty">{emptyHint}</td></tr>}
+            {tokens.length > 0 && list.matched === 0 && <tr><td colSpan={6} className="empty">No tokens match “{list.q}”.</td></tr>}
           </tbody>
         </table>
       </div>
+      <Pager page={list.page} pages={list.pages} onPage={list.setPage} />
 
       {hasUsage && data && (
         <>

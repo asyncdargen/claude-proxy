@@ -46,12 +46,12 @@ export function Dashboard({ user }: { user: UserDto }) {
 
   return (
     <div className="main-inner">
-      <div className="section-head" style={{ marginTop: 0 }}>
+      <div className="page-head">
         <div>
           <h1>Dashboard</h1>
-          <p className="sub" style={{ margin: 0 }}>Live account pool.</p>
+          <p className="sub">Live account pool.</p>
         </div>
-        <div className="row">
+        <div className="page-actions">
           {canManage && <button onClick={() => setAdding(true)}>+ Add account</button>}
           {canManage && <button className="ghost" onClick={() => setGroupsOpen(true)}>Edit groups</button>}
           {canViewAccounts && <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? 'Refreshing…' : '↻ Refresh limits'}</button>}

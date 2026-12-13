@@ -64,14 +64,14 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
 
   return (
     <div className="main-inner">
-      <div className="section-head" style={{ marginTop: 0 }}>
+      <div className="page-head">
         <div>
           <h1>My Accounts</h1>
-          <p className="sub" style={{ margin: 0 }}>
+          <p className="sub">
             Your personal accounts — {user.preferGlobalPool ? 'used after the shared pool' : 'tried before the shared pool'}, and kept out of global statistics.
           </p>
         </div>
-        <div className="row">
+        <div className="page-actions">
           <label className="order-toggle" title={canToggleOrder ? undefined : 'Routing order is fixed for your role'}>
             <span className="hint">Try first</span>
             <Segmented<'personal' | 'global'>

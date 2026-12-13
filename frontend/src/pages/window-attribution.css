@@ -17,7 +17,7 @@
 .attribution-empty { min-height: 160px; display: grid; place-content: center; }
 .attribution-chart { position: relative; margin-top: 16px; }
 .attribution-chart svg { display: block; }
-.attribution-scrubber input { padding: 0; width: 100%; accent-color: var(--accent); }
+.attribution-scrubber input { padding: 0; width: 100%; accent-color: var(--accent); margin-top: 6px; }
 .attribution-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; }
 .attribution-tooltip { position: absolute; z-index: 2; top: 0; right: 8px; max-width: calc(100% - 16px); max-height: 200px; overflow: auto; padding: 10px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--panel-2); box-shadow: var(--shadow); font-size: 12px; }
 .attribution-tooltip-row { display: flex; justify-content: space-between; gap: 16px; }

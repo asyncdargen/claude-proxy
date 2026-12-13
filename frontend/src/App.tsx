@@ -1,23 +1,28 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, has, UserDto } from './api';
 import { Icon, IconButton, Modal, ThemeToggle } from './ui';
 import { SkeletonLine } from './Skeleton';
 import { Login } from './pages/Login';
-import { Chat } from './pages/Chat';
-import { Dashboard } from './pages/Dashboard';
-import { MyAccounts } from './pages/MyAccounts';
-import { Users } from './pages/Users';
-import { Tokens } from './pages/Tokens';
-import { RoutingTokens } from './pages/RoutingTokens';
-import { ModelPricing } from './pages/ModelPricing';
-import { Stats } from './pages/Stats';
-import { MyStats } from './pages/MyStats';
-import { UserStats } from './pages/UserStats';
-import { Settings } from './pages/Settings';
+import { PageSkeleton } from './Skeleton';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 import { SidebarClock } from './SidebarClock';
 import { isRealAdmin, stopViewAs, ViewAsBanner, ViewAsModal } from './ViewAs';
+
+// Every section is its own chunk: the first paint (login, or the shell around one page) must not
+// wait for the chat's markdown renderer and highlighter or the chart-heavy admin pages. Login and
+// the shell stay in the entry chunk — they are what a cold load shows first.
+const Chat = lazy(() => import('./pages/Chat').then((m) => ({ default: m.Chat })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const MyAccounts = lazy(() => import('./pages/MyAccounts').then((m) => ({ default: m.MyAccounts })));
+const Users = lazy(() => import('./pages/Users').then((m) => ({ default: m.Users })));
+const Tokens = lazy(() => import('./pages/Tokens').then((m) => ({ default: m.Tokens })));
+const RoutingTokens = lazy(() => import('./pages/RoutingTokens').then((m) => ({ default: m.RoutingTokens })));
+const ModelPricing = lazy(() => import('./pages/ModelPricing').then((m) => ({ default: m.ModelPricing })));
+const Stats = lazy(() => import('./pages/Stats').then((m) => ({ default: m.Stats })));
+const MyStats = lazy(() => import('./pages/MyStats').then((m) => ({ default: m.MyStats })));
+const UserStats = lazy(() => import('./pages/UserStats').then((m) => ({ default: m.UserStats })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 
 interface NavDef {
   path: string;
@@ -213,6 +218,8 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
         </header>
         <ViewAsBanner user={user} />
         <div className={'main-scroll' + (isChat ? ' full' : '')}>
+          {/* a section whose chunk is still on the wire shows its outline, not a blank pane */}
+          <Suspense fallback={<PageSkeleton chat={isChat} />}>
           <Routes>
             <Route path="/chat" element={<RequirePerm user={user} perm="CHAT_USE"><Chat onOpenNav={() => setDrawerOpen(true)} /></RequirePerm>} />
             <Route path="/chat/:id" element={<RequirePerm user={user} perm="CHAT_USE"><Chat onOpenNav={() => setDrawerOpen(true)} /></RequirePerm>} />
@@ -228,6 +235,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
             <Route path="/settings" element={<RequirePerm user={user} perm="ADMIN"><Settings /></RequirePerm>} />
             <Route path="*" element={<Navigate to={landing} replace />} />
           </Routes>
+          </Suspense>
         </div>
       </div>
 

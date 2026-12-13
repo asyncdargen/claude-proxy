@@ -100,9 +100,9 @@ describe('big account lists', () => {
     const many = Array.from({ length: 60 }, (_, i) => acct({ id: i + 1, name: `acct-${String(i + 1).padStart(2, '0')}`, priority: i }));
     render(<AccountsTable accounts={many} groups={[]} showGroup={false} canManage={false}
       onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
-    expect(screen.getByText('acct-25')).toBeTruthy();
-    expect(screen.queryByText('acct-26')).toBeNull();
-    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect(screen.getByText('acct-07')).toBeTruthy();
+    expect(screen.queryByText('acct-08')).toBeNull();
+    expect(screen.getByText('1 / 9')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: /Search/ }), { target: { value: 'acct-5' } });
     expect(screen.getByText('acct-55')).toBeTruthy();
     expect(screen.queryByText('acct-01')).toBeNull();

@@ -8,7 +8,7 @@ import {
   CacheWriteCell, fmtEventTs, Legend, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
   TOKEN_KINDS, W5H, WindowBurnCharts, WWK,
 } from './statsShared';
-import { Segmented, Select, useChartMode } from '../ui';
+import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '../ui';
 import { SkeletonChartRow, SkeletonControls, SkeletonTable } from '../Skeleton';
 
 export function Stats({ user }: { user: UserDto }) {
@@ -65,6 +65,12 @@ export function Stats({ user }: { user: UserDto }) {
     /* eslint-disable-next-line */
   }, [accountKey]);
 
+  const modelRows = models ? (modelPeriod === 'today' ? models.today : models.allTime) : [];
+  const modelList = usePaged(modelRows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
+  const summaryList = usePaged(summary, (s, q) => (s.accountName ?? `#${s.accountId}`).toLowerCase().includes(q));
+  const recentList = usePaged(recent ?? [], (e, q) =>
+    [e.model, e.accountName, String(e.httpStatus)].some((v) => !!v && v.toLowerCase().includes(q)));
+
   if (err && !daily) return <div className="main-inner"><div className="err">{err}</div></div>;
 
   const dayLabels = daily?.days ?? [];
@@ -103,9 +109,9 @@ export function Stats({ user }: { user: UserDto }) {
 
   return (
     <div className="main-inner">
-      <div className="section-head" style={{ marginTop: 0 }}>
-        <div><h1>Statistics</h1><p className="sub" style={{ margin: 0 }}>Usage across the account pool.</p></div>
-        {has(user, 'ADMIN') && <button className="ghost" onClick={async () => { if (confirm('Reset usage statistics for ALL users?')) { await api.resetAllStats(); load(); } }}>Reset all stats</button>}
+      <div className="page-head">
+        <div><h1>Statistics</h1><p className="sub">Usage across the account pool.</p></div>
+        {has(user, 'ADMIN') && <button className="ghost danger-hover" onClick={async () => { if (confirm('Reset usage statistics for ALL users?')) { await api.resetAllStats(); load(); } }}>Reset all stats</button>}
       </div>
 
       {/* first load only — the 10s poll must never flip live numbers back to placeholders */}
@@ -206,54 +212,57 @@ export function Stats({ user }: { user: UserDto }) {
           )}
 
           {/* pool-wide per-model breakdown with a today / all-time toggle */}
-          {(() => {
-            const rows = models ? (modelPeriod === 'today' ? models.today : models.allTime) : [];
-            return (
-              <>
-                <div className="head-row">
-                  <h2>By model</h2>
-                  <Segmented<'today' | 'all'> value={modelPeriod} onChange={setModelPeriod} options={[
-                    { value: 'today', label: 'Today' }, { value: 'all', label: 'All time' },
-                  ]} />
-                </div>
-                <div className="tablewrap">
-                  <table>
-                    <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
-                    <tbody>
-                      {rows.map((m, i) => (
-                        <tr key={i}>
-                          <td className="mono">{m.model ?? '—'}</td>
-                          <td className="num">{m.requests.toLocaleString()}</td>
-                          <td className="num">{m.cleanTokens.toLocaleString()}</td>
-                          <td className="num">{fmtUsd(m.cost)}</td>
-                        </tr>
-                      ))}
-                      {rows.length === 0 && <tr><td colSpan={4} className="empty">No usage {modelPeriod === 'today' ? 'today' : 'yet'}.</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            );
-          })()}
-
-          <h2>Per account (24h)</h2>
+          <div className="head-row">
+            <h2>By model</h2>
+            <div className="head-tools">
+              {modelRows.length > 7 && <ListSearch value={modelList.q} onChange={modelList.setQ} placeholder="Search models…" />}
+              <Segmented<'today' | 'all'> value={modelPeriod} onChange={(v) => { setModelPeriod(v); modelList.setPage(0); }} options={[
+                { value: 'today', label: 'Today' }, { value: 'all', label: 'All time' },
+              ]} />
+            </div>
+          </div>
           <div className="tablewrap">
-            <table>
-              <thead><tr>{canAccounts && <th>Account</th>}<th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cost</th></tr></thead>
+            <table className="rtable">
+              <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
               <tbody>
-                {summary.map((s) => (
-                  <tr key={s.accountId}>
-                    {canAccounts && <td>{s.accountName ?? `#${s.accountId}`}</td>}
-                    <td className="num">{s.requests}</td>
-                    <td className="num">{s.inputTokens.toLocaleString()}</td>
-                    <td className="num">{s.outputTokens.toLocaleString()}</td>
-                    <td className="num">{fmtUsd(s.cost)}</td>
+                {modelList.rows.map((m, i) => (
+                  <tr key={m.model ?? `none-${i}`}>
+                    <td className="cell-main"><span className="mono trunc" title={m.model ?? undefined}>{m.model ?? '—'}</span></td>
+                    <td className="num" data-label="Requests">{m.requests.toLocaleString()}</td>
+                    <td className="num" data-label="Tokens">{m.cleanTokens.toLocaleString()}</td>
+                    <td className="num" data-label="Cost">{fmtUsd(m.cost)}</td>
                   </tr>
                 ))}
-                {summary.length === 0 && <tr><td colSpan={canAccounts ? 5 : 4} className="empty">No usage yet.</td></tr>}
+                {modelRows.length === 0 && <tr><td colSpan={4} className="empty">No usage {modelPeriod === 'today' ? 'today' : 'yet'}.</td></tr>}
+                {modelRows.length > 0 && modelList.matched === 0 && <tr><td colSpan={4} className="empty">No model matches “{modelList.q}”.</td></tr>}
               </tbody>
             </table>
           </div>
+          <Pager page={modelList.page} pages={modelList.pages} onPage={modelList.setPage} />
+
+          <div className="head-row">
+            <h2>Per account (24h)</h2>
+            {canAccounts && summary.length > 7 && <ListSearch value={summaryList.q} onChange={summaryList.setQ} placeholder="Search accounts…" />}
+          </div>
+          <div className="tablewrap">
+            <table className="rtable">
+              <thead><tr>{canAccounts && <th>Account</th>}<th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cost</th></tr></thead>
+              <tbody>
+                {summaryList.rows.map((s) => (
+                  <tr key={s.accountId}>
+                    {canAccounts && <td className="cell-main"><span className="trunc">{s.accountName ?? `#${s.accountId}`}</span></td>}
+                    <td className="num" data-label="Requests">{s.requests.toLocaleString()}</td>
+                    <td className="num" data-label="Input">{s.inputTokens.toLocaleString()}</td>
+                    <td className="num" data-label="Output">{s.outputTokens.toLocaleString()}</td>
+                    <td className="num" data-label="Cost">{fmtUsd(s.cost)}</td>
+                  </tr>
+                ))}
+                {summary.length === 0 && <tr><td colSpan={canAccounts ? 5 : 4} className="empty">No usage yet.</td></tr>}
+                {summary.length > 0 && summaryList.matched === 0 && <tr><td colSpan={canAccounts ? 5 : 4} className="empty">No account matches “{summaryList.q}”.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <Pager page={summaryList.page} pages={summaryList.pages} onPage={summaryList.setPage} />
         </>
       )}
 
@@ -261,32 +270,35 @@ export function Stats({ user }: { user: UserDto }) {
 
       {canRecent && recent && (
         <>
-          <h2>Recent requests</h2>
+          <div className="head-row">
+            <h2>Recent requests</h2>
+            {recent.length > 7 && <ListSearch value={recentList.q} onChange={recentList.setQ} placeholder="Model, account, status…" />}
+          </div>
           <div className="tablewrap">
-            <table>
-              <thead><tr><th>Time</th>{canAccounts && <th>Account</th>}<th>Model</th><th className="num">In</th><th className="num">Out</th><th className="num">Cache R</th><th className="num">Cache W</th><th className="num">Cost</th><th>Status</th></tr></thead>
+            <table className="rtable">
+              <thead><tr><th>Time</th>{canAccounts && <th className="col-md">Account</th>}<th>Model</th><th className="num col-lg">In</th><th className="num col-lg">Out</th><th className="num col-xl">Cache R</th><th className="num col-xl">Cache W</th><th className="num">Cost</th><th>Status</th></tr></thead>
               <tbody>
-                {recent.map((e) => (
+                {recentList.rows.map((e) => (
                   <tr key={e.id}>
-                    <td className="hint">{fmtEventTs(e.ts)}</td>
-                    {canAccounts && <td>{e.accountName ?? '—'}</td>}
-                    <td className="hint">
-                      <span className="row" style={{ gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {e.model ?? '—'}<PremiumMarks e={e} />
-                      </span>
+                    <td className="hint" data-label="Time">{fmtEventTs(e.ts)}</td>
+                    {canAccounts && <td className="col-md" data-label="Account"><span className="trunc">{e.accountName ?? '—'}</span></td>}
+                    <td className="hint cell-wrap" data-label="Model">
+                      <span className="name-line"><span className="trunc" title={e.model ?? undefined}>{e.model ?? '—'}</span><PremiumMarks e={e} /></span>
                     </td>
-                    <td className="num">{e.inputTokens}</td>
-                    <td className="num">{e.outputTokens}</td>
-                    <td className="num">{e.cacheReadTokens}</td>
-                    <td className="num"><CacheWriteCell e={e} /></td>
-                    <td className="num">{fmtUsd(e.cost)}</td>
-                    <td><span className={`badge ${e.httpStatus >= 200 && e.httpStatus < 300 ? 'ok' : e.httpStatus === 429 ? 'warn' : 'bad'}`}>{e.httpStatus}</span></td>
+                    <td className="num col-lg" data-label="In">{e.inputTokens.toLocaleString()}</td>
+                    <td className="num col-lg" data-label="Out">{e.outputTokens.toLocaleString()}</td>
+                    <td className="num col-xl" data-label="Cache R">{e.cacheReadTokens.toLocaleString()}</td>
+                    <td className="num col-xl" data-label="Cache W"><CacheWriteCell e={e} /></td>
+                    <td className="num" data-label="Cost">{fmtUsd(e.cost)}</td>
+                    <td data-label="Status"><span className={`badge ${e.httpStatus >= 200 && e.httpStatus < 300 ? 'ok' : e.httpStatus === 429 ? 'warn' : 'bad'}`}>{e.httpStatus}</span></td>
                   </tr>
                 ))}
                 {recent.length === 0 && <tr><td colSpan={canAccounts ? 9 : 8} className="empty">No requests yet.</td></tr>}
+                {recent.length > 0 && recentList.matched === 0 && <tr><td colSpan={canAccounts ? 9 : 8} className="empty">Nothing matches “{recentList.q}”.</td></tr>}
               </tbody>
             </table>
           </div>
+          <Pager page={recentList.page} pages={recentList.pages} onPage={recentList.setPage} />
         </>
       )}
     </div>

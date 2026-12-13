@@ -108,3 +108,18 @@ export function SkeletonStatsPage({ cards = 4 }: { cards?: number }) {
     </>
   );
 }
+
+/** Stand-in while a lazily loaded section's chunk downloads: a page header and a table outline.
+ *  The chat lays itself out edge to edge, so it gets a bare full-height pane instead. */
+export function PageSkeleton({ chat = false }: { chat?: boolean }) {
+  if (chat) return <div className="page-skeleton chat" aria-busy="true" />;
+  return (
+    <div className="page-skeleton" aria-busy="true">
+      <div className="page-head">
+        <SkeletonLine className="sk-title" width={180} height={22} />
+      </div>
+      <SkeletonCards n={3} />
+      <SkeletonTable rows={6} cols={4} />
+    </div>
+  );
+}
