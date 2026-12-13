@@ -90,6 +90,7 @@ fun Route.adminRoutes(
             setOfNotNull(publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host }.getOrNull() }),
             onOffboard = pool::reload,
         )
+        viewAsRoutes(setOfNotNull(publicBaseUrl.takeIf { it.isNotEmpty() }?.let { runCatching { java.net.URI(it).host }.getOrNull() }))
         profileRoutes()
         accountRoutes(pool, probe)
         myAccountRoutes(pool, probe)
@@ -256,8 +257,9 @@ private fun Route.authRoutes(passwordLogin: Boolean, blockLinked: Boolean) {
     }
     get("/auth/me") {
         val user = call.currentUser()
-        if (user == null) call.respond(HttpStatusCode.Unauthorized, MessageResponse("Not authenticated"))
-        else call.respond(userToDto(user))
+        if (user == null) return@get call.respond(HttpStatusCode.Unauthorized, MessageResponse("Not authenticated"))
+        // whoever the panel acts as, plus the "view as" pair the UI renders its banner from
+        call.respond(call.meWithViewAs(userToDto(user)))
     }
 }
 

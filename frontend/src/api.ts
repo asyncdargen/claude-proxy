@@ -22,7 +22,12 @@ export interface UserDto {
   todayChatCost: number;
   todayInputTokens: number;
   todayOutputTokens: number;
+  // /auth/me only: set while an admin views the panel as another user (this DTO is then that user)
+  impersonating?: UserRef | null;
+  realUser?: UserRef | null;
 }
+
+export interface UserRef { id: number; username: string }
 
 /** Login-page hints for the optional OIDC sign-in. */
 export interface OidcPublicConfig {
@@ -513,6 +518,9 @@ export const api = {
   },
   me: (signal?: AbortSignal) => req<UserDto>('GET', '/api/auth/me', undefined, signal),
   oidcConfig: (signal?: AbortSignal) => req<OidcPublicConfig>('GET', '/api/auth/oidc/config', undefined, signal),
+  viewAsCandidates: () => req<UserRef[]>('GET', '/api/admin/view-as/candidates'),
+  startViewAs: (id: number) => req<UserRef>('POST', `/api/admin/view-as/${id}`),
+  stopViewAs: () => req<unknown>('DELETE', '/api/admin/view-as'),
   updateProfile: (b: { currentPassword: string; username?: string; password?: string }) =>
     req<UserDto>('PATCH', '/api/account', b),
 

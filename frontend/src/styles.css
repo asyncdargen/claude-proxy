@@ -1020,3 +1020,43 @@ details.form-advanced > summary { cursor: pointer; color: var(--muted); font-siz
 .list-search:focus-within { border-color: var(--accent); }
 .pager { display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 10px 0 0; }
 .list-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+
+/* ---------------------------------------------------------------- view as user */
+.viewas-btn { display: inline-flex; align-items: center; gap: 7px; justify-content: flex-start; width: 100%; }
+.viewas-btn.returning { justify-content: center; }
+.app.collapsed .viewas-btn { justify-content: center; }
+.viewas-banner {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  padding: 8px 32px; font-size: 13px;
+  background: var(--accent-soft); color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.viewas-banner svg { color: var(--accent-ink); flex-shrink: 0; }
+.viewas-banner > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewas-banner .viewas-ro { color: var(--muted); }
+.viewas-list { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; min-height: 120px; }
+.viewas-item {
+  display: flex; align-items: center; gap: 10px; text-align: left; width: 100%;
+  background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 8px; padding: 8px 10px;
+}
+.viewas-item:hover:not(:disabled) { background: var(--panel-3); border-color: var(--border); }
+.viewas-item .viewas-name { flex: 1; font-weight: 500; }
+@media (max-width: 760px) {
+  .viewas-banner { padding: 8px 16px; }
+  .viewas-banner .viewas-ro { display: none; }
+}
+
+/* ---------------------------------------------------------------- sidebar clock */
+.sidebar-clock {
+  padding: 9px 10px 2px; border-top: 1px solid var(--border);
+  font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden;
+}
+.sidebar-clock .clk-row { display: flex; align-items: baseline; gap: 6px; }
+.sidebar-clock .clk-time { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; font-size: 13px; }
+.sidebar-clock .clk-utc .clk-time { color: var(--muted); font-weight: 500; font-size: 12px; }
+.sidebar-clock .clk-zone { font-size: 11px; letter-spacing: .02em; }
+.sidebar-clock .clk-iana { font-size: 11px; opacity: .8; margin: 1px 0 3px; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-clock .clk-compact { display: none; font-variant-numeric: tabular-nums; color: var(--text); text-align: center; }
+.app.collapsed .sidebar-clock { padding: 8px 0 2px; width: 100%; }
+.app.collapsed .sidebar-clock .clk-full { display: none; }
+.app.collapsed .sidebar-clock .clk-compact { display: block; }

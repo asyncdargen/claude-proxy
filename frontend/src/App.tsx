@@ -15,6 +15,8 @@ import { Stats } from './pages/Stats';
 import { MyStats } from './pages/MyStats';
 import { UserStats } from './pages/UserStats';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
+import { SidebarClock } from './SidebarClock';
+import { isRealAdmin, stopViewAs, ViewAsBanner, ViewAsModal } from './ViewAs';
 
 interface NavDef {
   path: string;
@@ -113,6 +115,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [viewAsOpen, setViewAsOpen] = useState(false);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
@@ -173,11 +176,21 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
         <div className="spacer" />
         <div className="sidebar-foot">
           <ThemeToggle />
+          {user.impersonating ? (
+            <button className="sm viewas-btn returning" onClick={() => stopViewAs()} title="Return to admin">
+              <Icon name="users" size={15} /><span className="label">Return to admin</span>
+            </button>
+          ) : isRealAdmin(user) && (
+            <button className="ghost sm viewas-btn" onClick={() => setViewAsOpen(true)} title="View as user…">
+              <Icon name="users" size={15} /><span className="label">View as user…</span>
+            </button>
+          )}
           <div className="userbox">
-            Signed in as <b>{user.username}</b>
+            {user.impersonating ? <>Viewing as <b>{user.username}</b></> : <>Signed in as <b>{user.username}</b></>}
             <br />
             <span>{user.roles.join(', ') || 'no roles'}</span>
           </div>
+          <SidebarClock />
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Settings">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
@@ -196,6 +209,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
           <span className="tb-brand">{activeLabel}</span>
           <div className="right"><ThemeToggle /></div>
         </header>
+        <ViewAsBanner user={user} />
         <div className={'main-scroll' + (isChat ? ' full' : '')}>
           <Routes>
             <Route path="/chat" element={<RequirePerm user={user} perm="CHAT_USE"><Chat onOpenNav={() => setDrawerOpen(true)} /></RequirePerm>} />
@@ -214,6 +228,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
         </div>
       </div>
 
+      {viewAsOpen && <ViewAsModal onClose={() => setViewAsOpen(false)} />}
       {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSaved={setUser} onLogout={logout} />}
     </div>
   );
@@ -237,7 +252,9 @@ function ProfileModal({ user, onClose, onSaved, onLogout }: { user: UserDto; onC
 
   const nameChanged = username.trim() !== '' && username.trim() !== user.username;
   const wantsPassword = password !== '';
-  const canSave = current !== '' && (nameChanged || wantsPassword) && !busy;
+  // viewing as someone: the server refuses the change anyway; say so instead of offering it
+  const readOnly = !!user.impersonating;
+  const canSave = !readOnly && current !== '' && (nameChanged || wantsPassword) && !busy;
 
   async function save() {
     setErr(null); setOk(false);
@@ -265,6 +282,9 @@ function ProfileModal({ user, onClose, onSaved, onLogout }: { user: UserDto; onC
           <button disabled={!canSave} onClick={save}>{busy ? '…' : 'Save changes'}</button>
         </div>
       </>}>
+      {readOnly && <div className="hint" style={{ marginBottom: 12 }}>
+        Viewing as {user.username}: their username and password cannot be changed from here. Log out ends your own session.
+      </div>}
       <label className="field"><span>Username</span>
         <input value={username} onChange={(e) => { setUsername(e.target.value); setOk(false); }} autoComplete="username" />
       </label>

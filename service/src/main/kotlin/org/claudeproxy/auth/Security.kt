@@ -16,8 +16,13 @@ import org.claudeproxy.model.Permission
 import org.claudeproxy.repo.UserAuth
 import org.claudeproxy.repo.UserRepo
 
+/**
+ * The signed session cookie. [actAs] is an admin's "view as user" target: it rides inside the same
+ * HMAC-signed value as [userId], so it cannot be added or swapped client-side, and it lives and dies
+ * with the real user's session — [sessionVersion] and [expiresAt] are always the real user's.
+ */
 @Serializable
-data class UserSession(val userId: Int, val sessionVersion: Long = -1L, val expiresAt: Long = 0L)
+data class UserSession(val userId: Int, val sessionVersion: Long = -1L, val expiresAt: Long = 0L, val actAs: Int? = null)
 
 internal const val SESSION_TTL_SECONDS = 60L * 60 * 24 * 30
 
@@ -59,19 +64,80 @@ fun Application.installSecurity(sessionSecret: String, sameSite: SameSitePolicy 
 fun ApplicationCall.setUserSession(user: UserAuth, ttlSeconds: Long = SESSION_TTL_SECONDS) = sessions.set(
     UserSession(user.id, user.sessionVersion, Instant.now().epochSecond + ttlSeconds.coerceIn(1L, SESSION_TTL_SECONDS)),
 )
+/** Logout ends the real user's whole session generation — a running "view as" included. */
 fun ApplicationCall.clearUserSession() {
-    currentUser()?.let { UserRepo.revokeSessions(it.id, it.sessionVersion) }
+    realUser()?.let { UserRepo.revokeSessions(it.id, it.sessionVersion) }
     sessions.clear<UserSession>()
 }
 fun ApplicationCall.userSession(): UserSession? = sessions.get<UserSession>()
 
-/** Loads the currently authenticated user (with permissions), or null. */
-fun ApplicationCall.currentUser(): UserAuth? {
+private val impersonationLog = org.slf4j.LoggerFactory.getLogger("Auth")
+private val SAFE_METHODS = setOf("GET", "HEAD", "OPTIONS")
+
+/**
+ * The user who actually signed in, ignoring any "view as" — the only identity allowed to start or
+ * stop an impersonation, and the one logout revokes. Validated on every call: expiry, enabled,
+ * session generation.
+ */
+fun ApplicationCall.realUser(): UserAuth? {
     val session = userSession() ?: return null
     if (session.expiresAt <= Instant.now().epochSecond) return null
     return UserRepo.findAuth(session.userId)?.takeIf {
         it.enabled && it.sessionVersion == session.sessionVersion
     }
+}
+
+/**
+ * Why [admin] may not view the panel as [target], or null if they may. Admin targets are refused:
+ * an admin already sees everything, and viewing "as" another admin would only blur whose session
+ * did what.
+ */
+fun impersonationRefusal(admin: UserAuth, target: UserAuth?): String? = when {
+    Permission.ADMIN !in admin.permissions -> "Missing permission ADMIN"
+    target == null -> "not found"
+    target.id == admin.id -> "cannot view as yourself"
+    !target.enabled -> "user is disabled"
+    Permission.ADMIN in target.permissions -> "cannot view as another admin"
+    else -> null
+}
+
+/** The user [real] is viewing as, if the session says so and the impersonation still holds. */
+private fun ApplicationCall.impersonated(real: UserAuth): UserAuth? {
+    val targetId = userSession()?.actAs ?: return null
+    val target = UserRepo.findAuth(targetId)
+    if (impersonationRefusal(real, target) != null) {
+        // The admin lost ADMIN, or the target was disabled / promoted / deleted: the impersonation
+        // is over. Drop it from the cookie so the UI stops rendering a banner for it.
+        impersonationLog.info("view-as ended: admin id={} target id={} no longer allowed", real.id, targetId)
+        userSession()?.let { sessions.set(it.copy(actAs = null)) }
+        return null
+    }
+    return target
+}
+
+/** The user being viewed as, or null when the session is not (or no longer validly) impersonating. */
+fun ApplicationCall.impersonatedUser(): UserAuth? = realUser()?.let { impersonated(it) }
+
+/** Start viewing as [target] (the caller has checked [impersonationRefusal]); null stops. */
+fun ApplicationCall.setImpersonation(target: UserAuth?) {
+    val session = userSession() ?: throw UnauthorizedException("Not authenticated")
+    sessions.set(session.copy(actAs = target?.id))
+}
+
+/**
+ * Loads the currently authenticated user (with permissions), or null. While an admin views as
+ * another user this is that user, so every permission check and every "own data" lookup acts as
+ * them. Such a session is read-only: a state-changing request is refused right here, before any
+ * handler can act on the target's behalf (password/username, cxp_/cxr_ tokens, account secrets,
+ * chat). The endpoints an impersonating admin must still reach — stop, logout — use [realUser].
+ */
+fun ApplicationCall.currentUser(): UserAuth? {
+    val real = realUser() ?: return null
+    val target = impersonated(real) ?: return real
+    if (request.local.method.value.uppercase() !in SAFE_METHODS) {
+        throw ForbiddenException("Read-only while viewing as another user")
+    }
+    return target
 }
 
 /**
