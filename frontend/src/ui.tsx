@@ -435,3 +435,121 @@ export function ConnectScripts({ base, token, wrapper = false }: { base: string;
     </div>
   );
 }
+
+/* ---------------------------------------------------------------- wizard
+   Long forms (add an account, edit settings) as steps: one concern per screen, so the first-time
+   path is "name and credential", then base URL, then proxy. "All settings" lays every step out on
+   one page for whoever already knows what they want. Both modes share the same step contents and
+   state, so switching mid-way loses nothing. */
+export interface WizardStep {
+  key: string;
+  title: string;
+  hint?: ReactNode;
+  content: ReactNode;
+  /** A reason the step can't be left yet; blocks Next/Finish. */
+  invalid?: string | null;
+  /** Hidden from the flow (e.g. a step that doesn't apply to the chosen type). */
+  skip?: boolean;
+}
+
+export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps' }: {
+  steps: WizardStep[]; onFinish: () => void; finishLabel?: string; busy?: boolean; onCancel?: () => void;
+  initialMode?: 'steps' | 'all';
+}) {
+  const live = steps.filter((s) => !s.skip);
+  const [mode, setMode] = useState<'steps' | 'all'>(initialMode);
+  const [at, setAt] = useState(0);
+  const idx = Math.min(at, live.length - 1);
+  const cur = live[idx];
+  const firstInvalid = live.find((s) => s.invalid);
+  const last = idx === live.length - 1;
+
+  return (
+    <div className="wizard">
+      <div className="wizard-top">
+        {mode === 'steps' ? (
+          <ol className="wizard-steps">
+            {live.map((s, i) => (
+              <li key={s.key} className={i === idx ? 'cur' : i < idx ? 'done' : ''}>
+                <button type="button" className="link" disabled={i > idx && !!live.slice(idx, i).find((x) => x.invalid)} onClick={() => setAt(i)}>
+                  <span className="num">{i < idx ? '✓' : i + 1}</span><span className="lbl">{s.title}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        ) : <span className="hint">All settings</span>}
+        <button type="button" className="ghost sm" onClick={() => setMode(mode === 'steps' ? 'all' : 'steps')}>
+          {mode === 'steps' ? 'Configure all at once' : 'Step by step'}
+        </button>
+      </div>
+
+      {mode === 'steps' ? (
+        <section className="wizard-body" key={cur.key}>
+          <h4>{cur.title}</h4>
+          {cur.hint && <p className="hint">{cur.hint}</p>}
+          {cur.content}
+        </section>
+      ) : (
+        <div className="wizard-body all">
+          {live.map((s) => (
+            <section key={s.key} className="wizard-section">
+              <h4>{s.title}</h4>
+              {s.hint && <p className="hint">{s.hint}</p>}
+              {s.content}
+            </section>
+          ))}
+        </div>
+      )}
+
+      <div className="wizard-foot">
+        {onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel</button>}
+        <span className="grow" />
+        {mode === 'steps' && idx > 0 && <button type="button" className="ghost" onClick={() => setAt(idx - 1)}>Back</button>}
+        {mode === 'steps' && !last
+          ? <button type="button" disabled={!!cur.invalid} title={cur.invalid ?? undefined} onClick={() => setAt(idx + 1)}>Next</button>
+          : <button type="button" disabled={busy || !!firstInvalid} title={firstInvalid?.invalid ?? undefined} onClick={onFinish}>{busy ? '…' : finishLabel}</button>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- big lists
+   Tables that grow past a screen (accounts, users, tokens, prices) get a search box and paging
+   instead of an endless scroll. Pure client-side: every list here is already loaded whole. */
+export function usePaged<T>(items: T[], match: (item: T, q: string) => boolean, pageSize = 25) {
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(0);
+  const query = q.trim().toLowerCase();
+  const filtered = query ? items.filter((i) => match(i, query)) : items;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const p = Math.min(page, pages - 1);
+  return {
+    q, setQ: (v: string) => { setQ(v); setPage(0); },
+    page: p, setPage, pages, total: items.length, matched: filtered.length,
+    rows: filtered.slice(p * pageSize, (p + 1) * pageSize),
+  };
+}
+
+export function ListSearch({ value, onChange, placeholder = 'Search…', count }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; count?: ReactNode;
+}) {
+  return (
+    <div className="list-search">
+      <Icon name="search" size={15} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      {value && <button type="button" className="x" onClick={() => onChange('')} aria-label="Clear">×</button>}
+      {count != null && <span className="hint">{count}</span>}
+    </div>
+  );
+}
+
+export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button type="button" className="ghost sm" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
+      <span className="hint">{page + 1} / {pages}</span>
+      <button type="button" className="ghost sm" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
+    </div>
+  );
+}
