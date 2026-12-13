@@ -201,9 +201,9 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
           <SidebarClock />
           <LiveIndicator />
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Settings">
+            <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Profile">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Icon name="settings" size={15} /><span className="settings-label">Settings</span>
+                <Icon name="mystats" size={15} /><span className="settings-label">Profile</span>
               </span>
             </button>
             <IconButton className="collapse-btn" icon={collapsed ? 'expand' : 'collapse'}
@@ -285,7 +285,7 @@ function ProfileModal({ user, onClose, onSaved, onLogout }: { user: UserDto; onC
   }
 
   return (
-    <Modal title="Settings" onClose={onClose}
+    <Modal title="Profile" onClose={onClose}
       footer={<>
         <button className="danger" onClick={onLogout}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Icon name="logout" size={15} />Log out</span>

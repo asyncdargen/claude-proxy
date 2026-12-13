@@ -91,7 +91,7 @@ export function UserList({ users, groups, onOpen, onChange }: {
     <>
       <div className="list-tools">
         <ListSearch value={list.q} onChange={list.setQ} placeholder="Search users, emails, roles…"
-          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} users`} />
+          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "user" : "users"}`} />
       </div>
       {list.rows.length === 0 ? <p className="hint">No users match.</p> : (
         <div className="ulist" role="list">
@@ -154,7 +154,7 @@ export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: 
     <>
       <div className="list-tools">
         <ListSearch value={list.q} onChange={list.setQ} placeholder="Search roles…"
-          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} roles`} />
+          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "role" : "roles"}`} />
       </div>
       {list.rows.length === 0 ? <p className="hint">No roles match.</p> : (
         <div className="rlist" role="list">

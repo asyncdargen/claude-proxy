@@ -116,7 +116,7 @@ describe('login screen', () => {
     }));
     window.history.replaceState(null, '', '/tokens');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Profile' }));
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeTruthy();
     expect(start).not.toHaveBeenCalled();
