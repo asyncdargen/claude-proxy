@@ -27,6 +27,44 @@ enum class Permission {
     }
 }
 
+/** One permission as the admin UI shows it: a human label, one line on what it allows, and a section. */
+@Serializable
+data class PermissionInfo(val name: String, val label: String, val description: String, val category: String)
+
+/**
+ * The catalogue behind the permission editor. Served by `GET /api/permissions` so the UI never
+ * hardcodes enum names; every [Permission] must have an entry (guarded by a test).
+ */
+object PermissionCatalog {
+    const val DATAPATHS = "Datapaths"
+    const val STATISTICS = "Statistics"
+    const val ACCOUNTS = "Accounts"
+    const val ADMINISTRATION = "Administration"
+    val CATEGORIES = listOf(DATAPATHS, STATISTICS, ACCOUNTS, ADMINISTRATION)
+
+    private fun p(perm: Permission, label: String, description: String, category: String) =
+        PermissionInfo(perm.name, label, description, category)
+
+    val entries: List<PermissionInfo> = listOf(
+        p(Permission.PROXY_USE, "Claude Code proxy", "Send Claude Code requests through the proxy with a cxp_ token.", DATAPATHS),
+        p(Permission.ROUTING_USE, "API routing", "Use the OpenAI/Anthropic-compatible gateways and manage cxr_ tokens.", DATAPATHS),
+        p(Permission.CHAT_USE, "Built-in chat", "Use the chat page: conversations, attachments and memory.", DATAPATHS),
+        p(Permission.POOL_GLOBAL_USE, "Shared pool", "Route through the shared account pool, not only personal accounts.", DATAPATHS),
+        p(Permission.STATS_VIEW_OWN, "Own statistics", "See their own spend, tokens and requests.", STATISTICS),
+        p(Permission.STATS_RESET_OWN, "Reset own statistics", "Clear their own usage history, which also resets today's spend.", STATISTICS),
+        p(Permission.STATS_VIEW_RECENT, "Recent requests", "See the pool-wide list of recent requests.", STATISTICS),
+        p(Permission.STATS_VIEW_ACCOUNTS, "Account attribution", "See which upstream account served each request.", STATISTICS),
+        p(Permission.STATS_VIEW, "Full statistics", "All pool statistics and charts, including recent requests and accounts.", STATISTICS),
+        p(Permission.STATS_VIEW_WINDOW_ATTRIBUTION, "Window attribution", "See per-user estimates of shared account quota use.", STATISTICS),
+        p(Permission.ACCOUNTS_OWN_MANAGE, "Personal accounts", "Add and manage their own upstream accounts.", ACCOUNTS),
+        p(Permission.ACCOUNTS_ORDER_TOGGLE, "Routing order", "Choose whether personal accounts or the shared pool are tried first.", ACCOUNTS),
+        p(Permission.ACCOUNTS_VIEW, "View accounts", "See shared upstream accounts and their limits.", ACCOUNTS),
+        p(Permission.ACCOUNTS_MANAGE, "Manage accounts", "Create, edit and delete shared accounts and account groups.", ACCOUNTS),
+        p(Permission.USERS_MANAGE, "Manage users", "Create, edit and delete users and roles.", ADMINISTRATION),
+        p(Permission.ADMIN, "Administrator", "Everything, including every account group and runtime settings.", ADMINISTRATION),
+    )
+}
+
 /** How an upstream account authenticates to Anthropic. */
 enum class AccountType {
     OAUTH,         // access_token + refresh_token, auto-refreshed
@@ -108,6 +146,13 @@ enum class WindowKind(val code: String, val label: String) {
 // ---- API DTOs ----
 
 @Serializable
+data class UserLimitsDto(
+    val dailyCostLimit: Double? = null,
+    val dailyRoutingCostLimit: Double? = null,
+    val dailyChatCostLimit: Double? = null,
+)
+
+@Serializable
 data class UserDto(
     val id: Int,
     val username: String,
@@ -118,14 +163,21 @@ data class UserDto(
     // unless the user is an admin, who may use everything)
     val allowedGroups: List<Int> = emptyList(),
     val allGroups: Boolean = false,
-    // per-day spend limit in USD; null = unlimited
+    // EFFECTIVE per-day spend limit in USD (individual override, else the roles'); null = unlimited.
+    // The individual overrides alone are in individualLimits.
     val dailyCostLimit: Double? = null,
-    // per-day spend limit in USD for the OpenAI/Anthropic routing gateways; null = unlimited.
+    // effective per-day spend limit in USD for the OpenAI/Anthropic routing gateways; null = unlimited.
     // Tracked separately from dailyCostLimit — routing spend is metered against this one.
     val dailyRoutingCostLimit: Double? = null,
-    // per-day spend limit in USD for the built-in chat UI; null = unlimited. Metered separately
+    // effective per-day spend limit in USD for the built-in chat UI; null = unlimited. Metered separately
     // again, so a chat session can't eat the quota Claude Code runs on (and vice versa).
     val dailyChatCostLimit: Double? = null,
+    // permissions granted to this user directly, on top of their roles
+    val extraPermissions: List<String> = emptyList(),
+    // groups reachable through roles + allowedGroups (the individual ones); null = every group
+    val effectiveGroups: List<Int>? = null,
+    // the user's own limit overrides (users.daily_*_cost_limit); null = defer to the roles
+    val individualLimits: UserLimitsDto = UserLimitsDto(),
     // routing preference: true = try the global pool before personal accounts (default false = personal first)
     val preferGlobalPool: Boolean = false,
     // admin-set, lower-cased; only used to link a first SSO login (OIDC_LINK_BY_EMAIL)

@@ -95,6 +95,8 @@ data class CreateUserRequest(
     val dailyRoutingCostLimit: Double? = null,
     val dailyChatCostLimit: Double? = null,
     val email: String? = null,
+    // permissions granted directly, on top of the roles
+    val extraPermissions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -111,6 +113,10 @@ data class UpdateUserRequest(
     val clearChatLimit: Boolean = false,
     val email: String? = null,
     val clearEmail: Boolean = false,
+    // null = unchanged; a list replaces the user's direct grants
+    val extraPermissions: List<String>? = null,
+    // null = unchanged
+    val username: String? = null,
 )
 
 @Serializable
@@ -143,11 +149,7 @@ data class ModelPriceRequest(
 @Serializable
 data class ConfigDto(val publicBaseUrl: String)
 
-@Serializable
-data class CreateRoleRequest(val name: String, val permissions: List<String> = emptyList())
-
-@Serializable
-data class UpdateRoleRequest(val permissions: List<String>)
+// CreateRoleRequest / UpdateRoleRequest live in RoleRoutes.kt
 
 @Serializable
 data class CreateProxyTokenRequest(val name: String, val systemPrompt: String? = null)
@@ -172,7 +174,11 @@ data class UpdateTokenServiceRequest(val service: Boolean)
 data class UpdateTokenEnabledRequest(val enabled: Boolean)
 
 @Serializable
-data class RolesPayload(val roles: List<org.claudeproxy.repo.RoleDto>, val allPermissions: List<String>)
+data class RolesPayload(
+    val roles: List<org.claudeproxy.repo.RoleDto>,
+    val allPermissions: List<String>,
+    val catalog: List<org.claudeproxy.model.PermissionInfo> = emptyList(),
+)
 
 @Serializable
 data class StatsPayload(

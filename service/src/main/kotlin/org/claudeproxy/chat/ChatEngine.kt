@@ -185,14 +185,14 @@ class ChatEngine(
         val body = ChatPrompt.body(plan.model, plan.system, plan.turns, req.webSearch, req.thinking, zone = plan.zone)
             .toString().toByteArray()
 
-        val perms = user.permissions
-        val allowedGroups: Set<Int>? = if (Permission.ADMIN in perms) null else UserRepo.allowedGroupsOf(user.id)
-        val allowGlobal = Permission.ADMIN in perms || Permission.POOL_GLOBAL_USE in perms
+        val access = org.claudeproxy.access.Access.of(user.id)
+        val allowedGroups: Set<Int>? = access?.allowedGroups ?: emptySet()
+        val allowGlobal = access?.allowGlobal ?: false
         val personalFirst = !UserRepo.preferGlobalPoolOf(user.id)
 
         // The chat has its own daily USD limit; like the proxy datapath, hitting it leaves the
         // user's personal accounts (their own quota) usable.
-        val limit = UserRepo.dailyChatLimitOf(user.id)
+        val limit = access?.limit(org.claudeproxy.access.LimitKind.CHAT)
         val used = if (limit != null) datapath.cachedDailySpend(user.id, "chat") else 0.0
         val overLimit = limit != null && used >= limit
         val order = if (overLimit) pool.selectionOrderOwned(user.id)
@@ -496,13 +496,13 @@ class ChatEngine(
      * Its spend is recorded like any other chat request, so nothing is billed invisibly.
      */
     private suspend fun utilityCall(user: UserAuth, body: JsonObject): String? {
-        val perms = user.permissions
-        val allowedGroups: Set<Int>? = if (Permission.ADMIN in perms) null else UserRepo.allowedGroupsOf(user.id)
-        val allowGlobal = Permission.ADMIN in perms || Permission.POOL_GLOBAL_USE in perms
+        val access = org.claudeproxy.access.Access.of(user.id)
+        val allowedGroups: Set<Int>? = access?.allowedGroups ?: emptySet()
+        val allowGlobal = access?.allowGlobal ?: false
         // Same daily chat limit as a turn: compaction (`/continue`) is a full model call over the
         // transcript, and the chores are billed as chat too. Over the limit only the user's own
         // accounts remain — none means no call at all.
-        val limit = UserRepo.dailyChatLimitOf(user.id)
+        val limit = access?.limit(org.claudeproxy.access.LimitKind.CHAT)
         val overLimit = limit != null && datapath.cachedDailySpend(user.id, "chat") >= limit
         val order = if (overLimit) pool.selectionOrderOwned(user.id)
         else pool.selectionOrder(user.id, allowedGroups, !UserRepo.preferGlobalPoolOf(user.id), allowGlobal)

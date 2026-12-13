@@ -77,7 +77,10 @@ class DatapathService(private val pool: AccountPool) {
             ?: return ResolveResult(null, null, ResolveError.BAD_TOKEN, false, null, null, emptyList())
         val userId = auth.userId
         val tokenId = auth.tokenId
-        val perms = UserRepo.permissionsOf(userId)
+        // One resolution per request: permissions, group scope and the daily limit all come from
+        // the same snapshot of the user's roles and grants.
+        val access = org.claudeproxy.access.Access.of(userId)
+        val perms = access?.permissions ?: emptySet()
         val required = if (routing) Permission.ROUTING_USE else Permission.PROXY_USE
         if (required !in perms) {
             return ResolveResult(userId, tokenId, ResolveError.NO_PERMISSION, false, null, null, emptyList())
@@ -86,12 +89,13 @@ class DatapathService(private val pool: AccountPool) {
         // matching close, and would sit in the map until it aged out.
         if (requestId != null) ActiveSessions.begin(requestId, userId, routing)
 
-        // Admins may use any account; others are scoped to their granted groups.
-        val allowedGroups: Set<Int>? = if (Permission.ADMIN in perms) null else UserRepo.allowedGroupsOf(userId)
+        // Group scope = the roles' pools ∪ the user's own groups; null (every group) for admins
+        // and "all groups" roles.
+        val allowedGroups: Set<Int>? = access!!.allowedGroups
         val personalFirst = !UserRepo.preferGlobalPoolOf(userId)
         // Routing through the shared pool requires POOL_GLOBAL_USE (admins always allowed).
         // Without it a user reaches only their own personal accounts.
-        val allowGlobal = Permission.ADMIN in perms || Permission.POOL_GLOBAL_USE in perms
+        val allowGlobal = access.allowGlobal
 
         val sysPrompt = if (routing) tokenId?.let { RoutingTokenRepo.promptOf(it) } else null
         val forcedModel = if (routing) null else tokenId?.let { ProxyTokenRepo.defaultModelOf(it) }
@@ -106,7 +110,7 @@ class DatapathService(private val pool: AccountPool) {
         }
 
         // Per-user daily USD limit is a shared-pool constraint; personal accounts are exempt.
-        val costLimit = if (routing) UserRepo.dailyRoutingLimitOf(userId) else UserRepo.dailyLimitOf(userId)
+        val costLimit = access.limit(if (routing) org.claudeproxy.access.LimitKind.ROUTING else org.claudeproxy.access.LimitKind.PROXY)
         val usedCost = if (costLimit != null) cachedDailySpend(userId, if (routing) "routing" else "proxy") else 0.0
         val overLimit = costLimit != null && usedCost >= costLimit
 

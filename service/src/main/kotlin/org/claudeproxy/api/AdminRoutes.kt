@@ -95,10 +95,9 @@ fun Route.adminRoutes(
         accountRoutes(pool, probe)
         myAccountRoutes(pool, probe)
         groupRoutes(pool)
-        userRoutes(pool)
+        accessRoutes(pool)
         userAccountRoutes(pool, probe)
         personalAccountRoutes(pool, probe)
-        roleRoutes()
         proxyTokenRoutes()
         routingTokenRoutes()
         statsRoutes(pool)
@@ -582,83 +581,6 @@ private fun Route.groupRoutes(pool: AccountPool) {
             ?: return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         GroupRepo.delete(id)
         pool.reload()
-        call.respond(OkResponse())
-    }
-}
-
-// ---- users ----
-
-private fun Route.userRoutes(pool: AccountPool) {
-    get("/users") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        call.respond(UserRepo.list())
-    }
-    post("/users") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        val req = call.receive<CreateUserRequest>()
-        val email = runCatching { UserRepo.normalizeEmail(req.email) }.getOrElse {
-            return@post call.respond(HttpStatusCode.BadRequest, MessageResponse("invalid email"))
-        }
-        val id = try {
-            UserRepo.create(req.username, req.password, req.roles, req.allowedGroups, req.dailyCostLimit, req.dailyRoutingCostLimit, req.dailyChatCostLimit, email)
-        } catch (e: org.claudeproxy.repo.EmailTakenException) {
-            return@post call.respond(HttpStatusCode.Conflict, MessageResponse(e.message!!))
-        }
-        call.respond(UserRepo.get(id) ?: MessageResponse("created"))
-    }
-    patch("/users/{id}") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        val id = call.parameters["id"]?.toIntOrNull()
-            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        val req = call.receive<UpdateUserRequest>()
-        val email = runCatching { UserRepo.normalizeEmail(req.email) }.getOrElse {
-            return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("invalid email"))
-        }
-        try {
-            UserRepo.update(id, req.password, req.enabled, req.roles, req.allowedGroups, req.dailyCostLimit, req.clearDailyLimit, req.dailyRoutingCostLimit, req.clearRoutingLimit, req.dailyChatCostLimit, req.clearChatLimit, email, req.clearEmail)
-        } catch (e: org.claudeproxy.repo.EmailTakenException) {
-            return@patch call.respond(HttpStatusCode.Conflict, MessageResponse(e.message!!))
-        }
-        if (req.enabled == false) pool.reload()
-        call.respond(UserRepo.get(id) ?: MessageResponse("updated"))
-    }
-    delete("/users/{id}") {
-        val me = call.requirePermission(Permission.USERS_MANAGE)
-        val id = call.parameters["id"]?.toIntOrNull()
-            ?: return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        if (id == me.id) return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("cannot delete yourself"))
-        UserRepo.delete(id)
-        pool.reload()
-        call.respond(OkResponse())
-    }
-}
-
-// ---- roles ----
-
-private fun Route.roleRoutes() {
-    get("/roles") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        call.respond(RolesPayload(RoleRepo.list(), RoleRepo.allPermissions()))
-    }
-    post("/roles") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        val req = call.receive<CreateRoleRequest>()
-        RoleRepo.create(req.name, req.permissions)
-        call.respond(RolesPayload(RoleRepo.list(), RoleRepo.allPermissions()))
-    }
-    patch("/roles/{id}") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        val id = call.parameters["id"]?.toIntOrNull()
-            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        val req = call.receive<UpdateRoleRequest>()
-        RoleRepo.setPermissions(id, req.permissions)
-        call.respond(RolesPayload(RoleRepo.list(), RoleRepo.allPermissions()))
-    }
-    delete("/roles/{id}") {
-        call.requirePermission(Permission.USERS_MANAGE)
-        val id = call.parameters["id"]?.toIntOrNull()
-            ?: return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
-        RoleRepo.delete(id)
         call.respond(OkResponse())
     }
 }

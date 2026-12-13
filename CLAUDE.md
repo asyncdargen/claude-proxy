@@ -455,7 +455,38 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   `USERS_MANAGE`, `ADMIN`. Default roles `user`/`manager` include `ACCOUNTS_OWN_MANAGE` +
   `ACCOUNTS_ORDER_TOGGLE` + `POOL_GLOBAL_USE` + `ROUTING_USE` + `CHAT_USE`. A one-time migration
   (`migrated:chat_use`) grants `CHAT_USE` to every role that already had `PROXY_USE`, so the chat
-  is reachable right after an upgrade without hand-editing roles.
+  is reachable right after an upgrade without hand-editing roles. Labels, one-line descriptions and
+  categories (Datapaths / Statistics / Accounts / Administration) live in `PermissionCatalog`, served
+  by `GET /api/permissions` — a new `Permission` needs an entry there (`AccessRulesTest` fails otherwise).
+- **Role system** (`access/`, `repo/RoleRepo`, `api/RoleRoutes.kt`). A role has a name, description,
+  **rank**, own permissions, **parent roles** (`role_parents`, several allowed; a cycle or
+  self-inheritance is a 400, checked against the DB on write), **pools** (`roles.all_groups` and/or
+  `role_group_access`) and three optional daily USD limits (`roles.daily_{,routing_,chat_}cost_limit`).
+  A user holds any number of roles (`user_roles`) plus individual grants on top: `user_permissions`,
+  `user_group_access` and the `users.daily_*_cost_limit` columns. Resolution (`AccessRules`, pure;
+  mirrored client-side in `frontend/src/roles.ts` for previews only):
+  - a role inherits its parents' permissions, groups and all-groups flag transitively;
+  - **permissions** = union over all assigned roles (with inheritance) ∪ `user_permissions`; ADMIN
+    from anywhere expands to every permission and every group; a disabled user resolves to none;
+  - **groups** = union of the roles' groups ∪ the user's own; any role with all-groups (or ADMIN)
+    lifts the scope (`allowedGroups = null`). Ungrouped accounts stay open to everyone, and the
+    shared pool itself is still gated by `POOL_GLOBAL_USE` — pools only narrow *which groups*;
+  - **each limit kind** = the user's own value if set; else the value from the **highest-ranked**
+    assigned role that has one (ties: name, then id), where a role's value is its own, else its
+    nearest ancestor's (breadth first; same distance → higher rank); else unlimited. A higher role
+    *without* a value does not make the user unlimited — the next role down that has one applies.
+  Everything — every datapath (`DatapathService`, `ProxyRoutes`, `ChatEngine`, `/gateway/v1/usage`),
+  `permissionsOf`/`findAuth` (sessions, view-as) and the `dailyLimitOf` helpers — goes through
+  `Access.of(userId)`. The user's own rows are read live on each call (authorization must not lag a
+  disable); only the role graph is cached (`MemoryCache` key `cp:roles:graph`, 30 s, evicted after
+  every role write, group delete and DB init). Limits still meter UTC days. `UserDto.daily*CostLimit`
+  are the **effective** limits (Tokens/Routing pages show them); the overrides alone are
+  `individualLimits`. Only an ADMIN may grant ADMIN (role permissions, inheriting from or assigning a
+  role that carries it, a direct grant) or edit/delete a role or user that already has it — otherwise
+  `USERS_MANAGE` would be ADMIN with one click. Built-in ranks: admin 100, manager 50, viewer 20,
+  user 10 (`migrated:role_ranks` backfills them once on older databases; roles carry no pools or
+  limits after the upgrade, so effective access is unchanged). `GET /api/users/{id}/access` explains
+  every permission, group and limit with its source ("individual", "manager", "base via manager"; limits use source user|role|none).
 
 ## Anthropic upstream specifics (calibrated against live traffic)
 

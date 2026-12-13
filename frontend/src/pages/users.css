@@ -1,0 +1,99 @@
+/* Users & Roles: compact lists, the permission editor and the dialog furniture. Tokens only. */
+
+.row.wrap { flex-wrap: wrap; }
+.list-tools { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; max-width: 520px; }
+.list-tools .list-search { flex: 1; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* ---- users list: a grid, not a table, so narrow screens wrap instead of scrolling sideways ---- */
+.ulist { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; }
+.ulist-head, .ulist-row {
+  display: grid; grid-template-columns: minmax(140px, 1.3fr) minmax(110px, 1.2fr) minmax(110px, 1fr) minmax(130px, 1fr) 48px;
+  gap: 12px; align-items: center; padding: 10px 14px;
+}
+.ulist-head { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--panel-2); border-bottom: 1px solid var(--border); }
+.ulist-row { border-top: 1px solid var(--border); cursor: pointer; transition: background .12s; min-width: 0; }
+.ulist-head + .ulist-row { border-top: 0; }
+.ulist-row:hover, .ulist-row:focus-visible { background: var(--panel-2); outline: none; }
+.ulist-row > span { min-width: 0; }
+.ulist-row .col-user { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ulist-row .col-user .hint { flex-basis: 100%; }
+.ulist-row .col-spend { font-variant-numeric: tabular-nums; }
+.ulist-row .col-spend .win { min-width: 0; }
+.ulist-row .col-on { justify-self: end; }
+
+@media (max-width: 980px) {
+  .ulist-head, .ulist-row { grid-template-columns: minmax(130px, 1.3fr) minmax(100px, 1fr) minmax(120px, 1fr) 48px; }
+  .ulist .col-groups { display: none; }
+}
+@media (max-width: 620px) {
+  .ulist-head { display: none; }
+  .ulist-row { grid-template-columns: minmax(0, 1fr) 48px; grid-template-areas: "user on" "roles roles" "spend spend"; row-gap: 8px; }
+  .ulist-row .col-user { grid-area: user; }
+  .ulist-row .col-roles { grid-area: roles; }
+  .ulist-row .col-spend { grid-area: spend; }
+  .ulist-row .col-on { grid-area: on; }
+}
+
+/* ---- roles list ---- */
+.rlist { display: grid; gap: 8px; }
+.rlist-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 16px; gap: 14px; align-items: center; width: 100%;
+  text-align: left; padding: 12px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-sm); font: inherit; cursor: pointer;
+}
+.rlist-row:hover { filter: none; border-color: var(--border-2); background: var(--panel-2); }
+.rlist-row svg { transform: rotate(-90deg); color: var(--faint); }
+.rlist-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rlist-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rlist-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); min-width: 0; }
+.rlist-meta > span { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .rlist-row { grid-template-columns: minmax(0, 1fr) 16px; }
+  .rlist-meta { grid-column: 1 / 2; }
+}
+
+/* ---- permission editor ---- */
+.perm-editor { display: grid; gap: 14px; }
+.perm-section { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.perm-section-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--panel-2);
+  font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.perm-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px; cursor: pointer; }
+.perm-row + .perm-row { border-top: 1px solid var(--border); }
+.perm-row:hover { background: var(--panel-2); }
+.perm-row.locked { cursor: default; }
+.perm-row.locked:hover { background: transparent; }
+.perm-row.locked .box, .check-locked .box { opacity: .55; }
+.perm-row .check { cursor: inherit; }
+.perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.perm-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.perm-desc { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.perm-src { font-size: 11px; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; padding: 2px 8px; white-space: nowrap;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  .perm-row { grid-template-columns: 18px minmax(0, 1fr); }
+  .perm-row .perm-src { grid-column: 2; justify-self: start; }
+}
+
+/* ---- dialog pieces ---- */
+.pick-list { display: grid; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.pick-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; }
+.pick-row + .pick-row { border-top: 1px solid var(--border); }
+.pick-row.locked, .check-locked { pointer-events: none; }
+.pick-row.locked .check { color: var(--muted); }
+.check-locked { display: inline-flex; }
+
+.limit-field { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 10px; display: grid; gap: 8px; background: var(--panel-2); }
+.limit-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+.limit-field .num-input { width: 110px; }
+
+.limit-summary { margin-top: 12px; display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; }
+.limit-summary > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+.action-list { display: grid; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.action-list > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; }
+.action-list > div + div { border-top: 1px solid var(--border); }
+.action-list > div > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+.action-list button { flex-shrink: 0; }
+
+.danger-zone { margin-top: 14px; display: flex; justify-content: flex-end; }
