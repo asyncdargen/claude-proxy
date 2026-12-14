@@ -2,10 +2,10 @@
 // daily cost + tokens charts stacked per token. Shared by the Proxy Tokens (source="proxy")
 // and API Routing (source="routing") pages, and reused by the My Stats / User Stats views.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, fmtTokens, fmtUsd, ProxyTokenDto, TokenUsage, TokenUsageSeries } from '../api';
+import { api, fmtTokens, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, TokenUsage, TokenUsageSeries } from '../api';
 import { ChartMode, SERIES_COLORS, StackedChart } from '../Chart';
 import { bucketUnit, fmtBucketSpan, fmtBucketTime, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../liveRange';
-import { fmtDate, ListSearch, Pager, PAGE, useChartMode, usePaged } from '../ui';
+import { Check, fmtDate, ListSearch, Pager, PAGE, SortTh, useChartMode, usePaged, useSort } from '../ui';
 import { Legend, RangeControls, todayLocal } from './statsShared';
 
 export function seriesLabel(s: TokenUsageSeries): string {
@@ -13,11 +13,52 @@ export function seriesLabel(s: TokenUsageSeries): string {
   return s.name ?? `deleted #${s.tokenId}`;
 }
 
+export type UsageItem = ReturnType<typeof usageItems>[number];
+
 /** Tokens with any usage, colored consistently across the table + both charts. */
 export function usageItems(data: TokenUsage | null) {
   return (data?.perToken ?? [])
     .filter((s) => s.totalRequests > 0 || s.cost.some((v) => v > 0) || s.tokens.some((v) => v > 0))
     .map((s, i) => ({ key: String(s.tokenId ?? 'none'), label: seriesLabel(s), color: SERIES_COLORS[i % SERIES_COLORS.length], s }));
+}
+
+/** A series whose token no longer exists: the server keeps its id but has no name for it. */
+export const isDeletedSeries = (s: TokenUsageSeries) => s.tokenId != null && s.name == null;
+/** Any request, token or cent inside the selected range (day or live grid alike). */
+export const usedInRange = (s: TokenUsageSeries) =>
+  s.requests.some((v) => v > 0) || s.cost.some((v) => v > 0) || s.tokens.some((v) => v > 0);
+
+export interface UsageFilter { hideDeleted: boolean; hideUnused: boolean }
+const FILTER_KEY = 'cp-token-usage-filter';
+const DEFAULT_FILTER: UsageFilter = { hideDeleted: true, hideUnused: true };
+
+function storedFilter(): UsageFilter {
+  try {
+    const v = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null');
+    if (v && typeof v === 'object') {
+      return {
+        hideDeleted: typeof v.hideDeleted === 'boolean' ? v.hideDeleted : DEFAULT_FILTER.hideDeleted,
+        hideUnused: typeof v.hideUnused === 'boolean' ? v.hideUnused : DEFAULT_FILTER.hideUnused,
+      };
+    }
+  } catch { /* no storage, or garbage in it */ }
+  return DEFAULT_FILTER;
+}
+
+export function useUsageFilter(): [UsageFilter, (f: UsageFilter) => void] {
+  const [f, setF] = useState<UsageFilter>(storedFilter);
+  return [f, (v) => { setF(v); try { localStorage.setItem(FILTER_KEY, JSON.stringify(v)); } catch { /* ignore */ } }];
+}
+
+/** Items left after the filter, plus how many each switch took out (a deleted token counts once). */
+export function filterUsage(items: UsageItem[], f: UsageFilter) {
+  let deleted = 0, unused = 0;
+  const shown = items.filter((it) => {
+    if (f.hideDeleted && isDeletedSeries(it.s)) { deleted++; return false; }
+    if (f.hideUnused && !usedInRange(it.s)) { unused++; return false; }
+    return true;
+  });
+  return { shown, deleted, unused };
 }
 
 /** Axis + tooltip label formatters for a live payload (ISO bucket starts on the viewer's clock);
@@ -28,10 +69,11 @@ export function liveLabels(bucketSeconds?: number | null): { xLabel?: (d: string
 }
 
 /** The Spend/Tokens/Requests charts for one datapath's per-token series — per day, or per live
-    bucket when the payload carries `bucketSeconds`. */
-export function TokenUsageChartsRow({ data, mode }: { data: TokenUsage; mode: ChartMode }) {
+    bucket when the payload carries `bucketSeconds`. `items` narrows them (colors stay put). */
+export function TokenUsageChartsRow({ data, mode, items: only }: { data: TokenUsage; mode: ChartMode; items?: UsageItem[] }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const items = useMemo(() => usageItems(data), [data]);
+  const all = useMemo(() => usageItems(data), [data]);
+  const items = only ?? all;
   const visible = items.filter((it) => !hidden.has(it.key));
   const sum = (pick: (s: TokenUsageSeries) => number[]) =>
     visible.reduce((t, it) => t + pick(it.s).reduce((a, b) => a + b, 0), 0);
@@ -59,6 +101,99 @@ export function TokenUsageChartsRow({ data, mode }: { data: TokenUsage; mode: Ch
         </div>
       ))}
     </div>
+  );
+}
+
+/** Today's spend on one datapath against its daily limit, which runs on UTC days. */
+export function SpendToday({ spent, limit, none }: { spent: number; limit: number | null; none: string }) {
+  if (limit == null) return <p className="tk-spend"><b>{fmtUsd(spent)}</b> spent today <span className="hint">· {none}</span></p>;
+  return (
+    <>
+      <div className="tk-spend tk-spend-row">
+        <span><b>{fmtUsd(spent)}</b> / {fmtUsd(limit)} spent today</span>
+        {/* the limit runs on UTC days regardless of your clock — say when it lifts */}
+        <span className="hint">resets in {fmtUntilUtcMidnight()} · 00:00 UTC</span>
+      </div>
+      <div className="bar"><span style={{ width: `${Math.min(100, Math.round((spent / limit) * 100))}%` }} /></div>
+    </>
+  );
+}
+
+const sumOf = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/** The usage block under the token table: range, filter switches, a per-token table and the charts. */
+function UsageByToken({ data, days, setDays, endDate, setEndDate, mode, setMode, live, setLive }: {
+  data: TokenUsage;
+  days: number; setDays: (d: number) => void;
+  endDate: string; setEndDate: (d: string) => void;
+  mode: ChartMode; setMode: (m: ChartMode) => void;
+  live: LiveRange | null; setLive: (r: LiveRange | null) => void;
+}) {
+  const [filter, setFilter] = useUsageFilter();
+  const items = useMemo(() => usageItems(data), [data]);
+  const { shown, deleted, unused } = useMemo(() => filterUsage(items, filter), [items, filter]);
+  const hiddenCount = deleted + unused;
+
+  const rows = useMemo(() => shown.map((it) => ({
+    it, requests: sumOf(it.s.requests), tokens: sumOf(it.s.tokens), cost: sumOf(it.s.cost),
+  })), [shown]);
+  const sort = useSort(rows, {
+    name: (r) => r.it.label, requests: (r) => r.requests, tokens: (r) => r.tokens,
+    cost: (r) => r.cost, total: (r) => r.it.s.totalCost,
+  });
+  const list = usePaged(sort.rows, (r, q) => r.it.label.toLowerCase().includes(q), PAGE);
+  const period = live ? 'Range' : 'Period';
+
+  return (
+    <>
+      <div className="section-head">
+        <h2>Usage by token</h2>
+        {rows.length > PAGE && <ListSearch value={list.q} onChange={list.setQ} placeholder="Search usage…" />}
+      </div>
+      <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode}
+        live={live} onLive={setLive} />
+      <div className="tk-filters">
+        <Check checked={filter.hideDeleted} onChange={(v) => setFilter({ ...filter, hideDeleted: v })}
+          label={<>Hide deleted{deleted > 0 && <span className="hint"> ({deleted})</span>}</>} />
+        <Check checked={filter.hideUnused} onChange={(v) => setFilter({ ...filter, hideUnused: v })}
+          label={<>Hide unused in period{unused > 0 && <span className="hint"> ({unused})</span>}</>} />
+        {hiddenCount > 0 && <span className="hint" data-testid="usage-hidden">{hiddenCount} hidden</span>}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="empty tk-empty">No token {filter.hideUnused ? 'was used in this period' : 'matches the filters'}.</p>
+      ) : (
+        <>
+          <div className="tablewrap">
+            <table className="rtable" aria-label="Usage by token">
+              <thead>
+                <tr>
+                  <SortTh k="name" sort={sort}>Token</SortTh>
+                  <SortTh k="requests" sort={sort} className="num">Requests</SortTh>
+                  <SortTh k="tokens" sort={sort} className="num">Tokens</SortTh>
+                  <SortTh k="cost" sort={sort} className="num" title={`Spend in the selected ${period.toLowerCase()}`}>{period} cost</SortTh>
+                  <SortTh k="total" sort={sort} className="num col-md" title="All-time spend">All-time</SortTh>
+                </tr>
+              </thead>
+              <tbody>
+                {list.rows.map(({ it, requests, tokens, cost }) => (
+                  <tr key={it.key} className={isDeletedSeries(it.s) ? 'off' : undefined}>
+                    <td className="cell-main"><span className="lg"><span className="sw" style={{ background: it.color }} /><span className="trunc" title={it.label}>{it.label}</span></span></td>
+                    <td className="num" data-label="Requests">{requests.toLocaleString()}</td>
+                    <td className="num" data-label="Tokens">{fmtTokens(tokens)}</td>
+                    <td className="num" data-label={`${period} cost`}>{fmtUsd(cost)}</td>
+                    <td className="num col-md" data-label="All-time">{fmtUsd(it.s.totalCost)}</td>
+                  </tr>
+                ))}
+                {list.matched === 0 && <tr><td colSpan={5} className="empty">No token matches “{list.q}”.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <Pager page={list.page} pages={list.pages} onPage={list.setPage} />
+          <TokenUsageChartsRow data={data} mode={mode} items={shown} />
+        </>
+      )}
+    </>
   );
 }
 
@@ -98,7 +233,14 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
   }, [data]);
 
   const hasUsage = usageItems(data).length > 0;
-  const list = usePaged(tokens, (t, q) =>
+  const sort = useSort(tokens, {
+    name: (t) => t.name,
+    created: (t) => t.createdAt,
+    used: (t) => t.lastUsedAt,
+    tokens: (t) => totals.get(t.id)?.totalTokens,
+    cost: (t) => totals.get(t.id)?.totalCost,
+  });
+  const list = usePaged(sort.rows, (t, q) =>
     t.name.toLowerCase().includes(q) || (t.defaultModel ?? '').toLowerCase().includes(q), PAGE);
 
   return (
@@ -114,8 +256,12 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
         <table className="rtable">
           <thead>
             <tr>
-              <th>Name</th><th className="col-lg">Created</th><th className="col-md">Last used</th>
-              <th className="num">Tokens</th><th className="num">Cost</th><th><span className="sr-only">Actions</span></th>
+              <SortTh k="name" sort={sort}>Name</SortTh>
+              <SortTh k="created" sort={sort} className="col-lg">Created</SortTh>
+              <SortTh k="used" sort={sort} className="col-md">Last used</SortTh>
+              <SortTh k="tokens" sort={sort} className="num" title="All-time">Tokens</SortTh>
+              <SortTh k="cost" sort={sort} className="num" title="All-time">Cost</SortTh>
+              <th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -159,12 +305,8 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
       <Pager page={list.page} pages={list.pages} onPage={list.setPage} />
 
       {hasUsage && data && (
-        <>
-          <h2>Usage by token</h2>
-          <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode}
-            live={live} onLive={setLive} />
-          <TokenUsageChartsRow data={data} mode={mode} />
-        </>
+        <UsageByToken data={data} days={days} setDays={setDays} endDate={endDate} setEndDate={setEndDate}
+          mode={mode} setMode={setMode} live={live} setLive={setLive} />
       )}
     </>
   );

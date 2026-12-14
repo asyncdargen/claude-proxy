@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
+import { api, ProxyTokenDto, UserDto } from '../api';
 import { CodeBlock, Copy, Segmented, TotalLimitNote } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
-import { TokenUsageSection } from './tokenUsage';
+import { SpendToday, TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
 
 // The routing gateways are fronted by nginx: OpenAI at /routing/openai (SDK appends /v1/...),
@@ -112,29 +112,48 @@ export function RoutingTokens() {
         </div>
       </div>
 
-      {me && (
-        <div className="panel narrow">
-          <h2 style={{ marginTop: 0 }}>Your routing usage today</h2>
-          {me.dailyRoutingCostLimit == null ? (
-            <p style={{ margin: 0 }}><b>{fmtUsd(me.todayRoutingCost)}</b> spent today <span className="hint">· no daily routing limit</span></p>
-          ) : (
-            <>
-              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                <span><b>{fmtUsd(me.todayRoutingCost)}</b> / {fmtUsd(me.dailyRoutingCostLimit)} spent today</span>
-                {/* the limit runs on UTC days regardless of your clock — say when it lifts */}
-                <span className="hint">resets in {fmtUntilUtcMidnight()} · 00:00 UTC</span>
+      <div className="tk-top">
+        <section className="panel tk-card" aria-label="New token">
+          <div className="tk-head"><h2>New token</h2></div>
+          <div className="row tk-create">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. my-app)" onKeyDown={(e) => e.key === 'Enter' && create()} />
+            <button onClick={create}>Create token</button>
+          </div>
+          {err && <div className="err">{err}</div>}
+          {tok && (
+            <div className="tokenreveal">
+              <b>New token — copy it now, it won't be shown again</b>
+              <div className="copyfield" style={{ marginTop: 8 }}>
+                <span className="mono">{tok}</span>
+                <Copy text={tok} label="Copy token" />
               </div>
-              <div className="bar"><span style={{ width: `${Math.min(100, Math.round((me.todayRoutingCost / me.dailyRoutingCostLimit) * 100))}%` }} /></div>
-            </>
+            </div>
           )}
-          <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
-        </div>
-      )}
+          {/* both base URLs at once: the provider tabs below only pick the example */}
+          <div className="tk-kv">
+            <span className="hint">OpenAI base URL</span>
+            <div className="copyfield"><span className="mono">{b.openai}</span><Copy text={b.openai} /></div>
+          </div>
+          <div className="tk-kv">
+            <span className="hint">Anthropic base URL</span>
+            <div className="copyfield"><span className="mono">{b.anthropic}</span><Copy text={b.anthropic} /></div>
+          </div>
+        </section>
+        {me && (
+          <section className="panel tk-card" aria-label="Your routing usage today">
+            <div className="tk-head"><h2>Today</h2></div>
+            <SpendToday spent={me.todayRoutingCost} limit={me.dailyRoutingCostLimit} none="no daily routing limit" />
+            <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
+          </section>
+        )}
+      </div>
 
-      {/* Create + connect in one card: the example below is filled in with the token you just
-          created, so there is nothing to paste in by hand. */}
-      <div className="panel narrow">
-        <h2 style={{ marginTop: 0 }}>Endpoints</h2>
+      {/* The example is filled in with the token you just created — nothing to paste by hand. */}
+      <section className="panel tk-card" aria-label="Example">
+        <div className="tk-head">
+          <h2>Example</h2>
+          <span className="hint">{tok ? 'ready to run — your new token is in it' : 'a created token drops straight in'}</span>
+        </div>
         <div className="connect-tabs">
           <Segmented<'openai' | 'anthropic'> value={provider} onChange={setProvider} options={[
             { value: 'openai', label: 'OpenAI' },
@@ -145,31 +164,8 @@ export function RoutingTokens() {
             { value: 'curl', label: 'curl' },
           ]} />
         </div>
-        <div className="hint" style={{ margin: '12px 0 6px' }}>Base URL</div>
-        <div className="copyfield">
-          <span className="mono">{base}</span>
-          <Copy text={base} label="Copy" />
-        </div>
-
-        <div className="row" style={{ marginTop: 14 }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. my-app)" onKeyDown={(e) => e.key === 'Enter' && create()} />
-          <button onClick={create}>Create token</button>
-        </div>
-        {err && <div className="err">{err}</div>}
-        {tok && (
-          <div className="tokenreveal">
-            <b>New token — copy it now, it won't be shown again</b>
-            <div className="copyfield" style={{ marginTop: 8 }}>
-              <span className="mono">{tok}</span>
-              <Copy text={tok} label="Copy token" />
-            </div>
-          </div>
-        )}
-        <p className="hint" style={{ marginBottom: 4, marginTop: 12 }}>
-          {tok ? 'Ready to run — your new token is already in it:' : 'Example (a created token drops straight in here):'}
-        </p>
         <CodeBlock text={snippet(tok ?? '<your-routing-token>')} />
-      </div>
+      </section>
 
       <TokenUsageSection source="routing" tokens={tokens} onDelete={del} onToggle={toggle}
         onEdit={setEditing} emptyHint="No routing tokens yet." />

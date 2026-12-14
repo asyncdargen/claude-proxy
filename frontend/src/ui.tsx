@@ -384,59 +384,77 @@ const psWrapper = (base: string, t: string) =>
 const cmdEnvRun = (base: string, t: string) =>
   `set ANTHROPIC_BASE_URL=${base}\nset ANTHROPIC_AUTH_TOKEN=${t}\nclaude`;
 
-export function ConnectScripts({ base, token, wrapper = false }: { base: string; token: string; wrapper?: boolean }) {
-  const [os, setOs] = useState<Os>(storedOs);
-  const [win, setWin] = useState<WinShell>(storedWinShell);
-  const pickOs = (v: Os) => { setOs(v); try { localStorage.setItem(OS_KEY, v); } catch { /* ignore */ } };
-  const pickWin = (v: WinShell) => { setWin(v); try { localStorage.setItem(WINSHELL_KEY, v); } catch { /* ignore */ } };
+type ConnectMethod = 'quick' | 'env' | 'wrap';
+const METHOD_KEY = 'cp-connect-method';
+function storedMethod(): ConnectMethod {
+  try { const v = localStorage.getItem(METHOD_KEY); if (v === 'quick' || v === 'env' || v === 'wrap') return v; } catch { /* ignore */ }
+  return 'quick';
+}
 
-  let envRun: string;
-  let wrap: string | null = null;
-  let quick: string | null = null;
-  let winCmdNote = false;
-  if (os === 'windows') {
-    if (win === 'powershell') { envRun = psEnvRun(base, token); if (wrapper) { wrap = psWrapper(base, token); quick = psQuick(base, token); } }
-    else { envRun = cmdEnvRun(base, token); winCmdNote = wrapper; }
+/** Remembers the picked OS across the pages that offer per-OS snippets. */
+export function useStoredOs(): [Os, (v: Os) => void] {
+  const [os, setOs] = useState<Os>(storedOs);
+  return [os, (v: Os) => { setOs(v); try { localStorage.setItem(OS_KEY, v); } catch { /* ignore */ } }];
+}
+
+export function OsTabs({ value, onChange }: { value: Os; onChange: (v: Os) => void }) {
+  return (
+    <Segmented<Os> className="ostabs" value={value} onChange={onChange} options={[
+      { value: 'windows', label: <><OsIcon name="windows" /><span>Windows</span></> },
+      { value: 'mac', label: <><OsIcon name="mac" /><span>macOS</span></> },
+      { value: 'linux', label: <><OsIcon name="linux" /><span>Linux</span></> },
+    ]} />
+  );
+}
+
+/**
+ * One snippet at a time: OS, shell and method are tabs on a single row, so the card stays a few
+ * lines tall instead of a column of three code blocks. `extra` sits at the end of that row.
+ */
+export function ConnectScripts({ base, token, wrapper = false, extra }: {
+  base: string; token: string; wrapper?: boolean; extra?: ReactNode;
+}) {
+  const [os, pickOs] = useStoredOs();
+  const [win, setWin] = useState<WinShell>(storedWinShell);
+  const [method, setMethod] = useState<ConnectMethod>(storedMethod);
+  const pickWin = (v: WinShell) => { setWin(v); try { localStorage.setItem(WINSHELL_KEY, v); } catch { /* ignore */ } };
+  const pickMethod = (v: ConnectMethod) => { setMethod(v); try { localStorage.setItem(METHOD_KEY, v); } catch { /* ignore */ } };
+
+  const cmd = os === 'windows' && win === 'cmd';
+  // CMD has no persistent command or one-liner; without `wrapper` there is only the env snippet
+  const methods: { value: ConnectMethod; label: string }[] = wrapper && !cmd
+    ? [{ value: 'quick', label: 'Quick install' }, { value: 'env', label: 'Env vars' }, { value: 'wrap', label: 'Persistent command' }]
+    : [{ value: 'env', label: 'Env vars' }];
+  const m: ConnectMethod = methods.some((x) => x.value === method) ? method : 'env';
+
+  let text: string;
+  let hint: ReactNode;
+  if (m === 'quick') {
+    text = os === 'windows' ? psQuick(base, token) : unixQuick(base, token);
+    hint = <>One line — sets up the persistent <span className="mono">claude-proxy</span> command.</>;
+  } else if (m === 'wrap') {
+    text = os === 'windows' ? psWrapper(base, token) : unixWrapper(base, token);
+    hint = <>Paste once, then run <span className="mono">claude-proxy [args]</span>.</>;
   } else {
-    envRun = unixEnvRun(base, token);
-    if (wrapper) { wrap = unixWrapper(base, token); quick = unixQuick(base, token); }
+    text = os === 'windows' ? (cmd ? cmdEnvRun(base, token) : psEnvRun(base, token)) : unixEnvRun(base, token);
+    hint = <>Set the variables and run{cmd && wrapper ? <> · the persistent <span className="mono">claude-proxy</span> command is on the PowerShell tab</> : null}.</>;
   }
 
   return (
     <div className="connect">
       <div className="connect-tabs">
-        <Segmented<Os> className="ostabs" value={os} onChange={pickOs} options={[
-          { value: 'windows', label: <><OsIcon name="windows" /><span>Windows</span></> },
-          { value: 'mac', label: <><OsIcon name="mac" /><span>macOS</span></> },
-          { value: 'linux', label: <><OsIcon name="linux" /><span>Linux</span></> },
-        ]} />
+        <OsTabs value={os} onChange={pickOs} />
         {os === 'windows' && (
           <Segmented<WinShell> className="winshell" value={win} onChange={pickWin} options={[
             { value: 'powershell', label: 'PowerShell' },
             { value: 'cmd', label: 'CMD' },
           ]} />
         )}
+        {methods.length > 1 && <Segmented<ConnectMethod> className="methodtabs" value={m} onChange={pickMethod} options={methods} />}
+        {extra && <span className="connect-extra">{extra}</span>}
       </div>
-
-      {quick && (
-        <>
-          <p className="hint" style={{ marginBottom: 4 }}>Quick install — one line, sets up the persistent <span className="mono">claude-proxy</span> command:</p>
-          <CodeBlock text={quick} />
-        </>
-      )}
-
-      <p className="hint" style={{ marginBottom: 4 }}>Set the variables and run:</p>
-      <CodeBlock text={envRun} />
-
-      {wrap && (
-        <>
-          <p className="hint" style={{ marginBottom: 4 }}>Or install a persistent <span className="mono">claude-proxy</span> command (paste once, then run <span className="mono">claude-proxy [args]</span>):</p>
-          <CodeBlock text={wrap} />
-        </>
-      )}
-      {winCmdNote && (
-        <p className="hint" style={{ marginTop: 8 }}>The persistent <span className="mono">claude-proxy</span> command is available on the PowerShell tab.</p>
-      )}
+      <p className="hint connect-hint">{hint}</p>
+      <CodeBlock text={text} />
     </div>
   );
 }

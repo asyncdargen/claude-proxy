@@ -1335,3 +1335,48 @@ button.th-sort:active { filter: none; }
 .th-sort .th-label { display: inline-flex; flex-direction: column; align-items: flex-start; }
 th.num .th-sort .th-label { align-items: flex-end; }
 .th-sort .th-unit { display: block; }
+
+/* ---- token pages: wide, compact cards ----
+   Create + today's spend side by side, then the connect/example card across the full width;
+   stacks to one column on narrow screens. */
+.tk-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.tk-top > :only-child { grid-column: 1 / -1; }
+.tk-top > .panel { margin-bottom: 0; }
+.tk-card { padding: 16px 18px; min-width: 0; }
+.tk-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.tk-head h2 { margin: 0; }
+.tk-create input { flex: 1; min-width: 0; }
+.tk-card .tokenreveal { margin: 12px 0 0; }
+.tk-kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 10px; }
+.tk-spend { margin: 0; }
+.tk-spend-row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.tk-card .connect-tabs { margin-bottom: 8px; }
+.tk-card .codeblock { margin-bottom: 0; }
+.connect-extra { margin-left: auto; }
+.connect-hint { margin: 0 0 4px; }
+.tk-filters { display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; margin: -8px 0 14px; }
+.tk-empty { border: 1px dashed var(--border-2); border-radius: var(--radius); }
+th.sortable.num .th-sort { justify-content: flex-end; }
+@media (max-width: 900px) {
+  .tk-top { grid-template-columns: minmax(0, 1fr); }
+  .connect-extra { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  .tk-kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+/* ---- Claude Desktop guide ---- */
+.desk-guide .connect-tabs { margin-bottom: 12px; }
+.desk-note { margin: 0 0 10px; }
+.desk-foot { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--border); }
+.desk-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.desk-steps li::marker { color: var(--muted); font-weight: 600; }
+.desk-fields { width: 100%; margin: 8px 0 6px; border-collapse: collapse; }
+.desk-fields th, .desk-fields td { padding: 5px 8px 5px 0; border-bottom: none; white-space: normal; vertical-align: middle; }
+.desk-fields th { position: static; background: none; width: 170px; color: var(--muted); font-size: 12px; font-weight: 500;
+  text-transform: none; letter-spacing: 0; }
+.desk-fields .copyfield { padding-top: 3px; padding-bottom: 3px; }
+@media (max-width: 640px) {
+  .desk-fields th, .desk-fields td { display: block; width: auto; padding: 2px 0; }
+  .desk-fields td { padding-bottom: 8px; }
+}
