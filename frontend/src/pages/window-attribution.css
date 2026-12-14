@@ -24,3 +24,8 @@
 .attribution-tooltip-row span { overflow-wrap: anywhere; }
 .attribution-tooltip-row strong { white-space: nowrap; }
 @media (max-width: 800px) { .attribution-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.attribution-actions { gap: 8px; }
+.attribution-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.attribution-chevron { display: inline-flex; transition: transform .18s ease; }
+.attribution-chevron.open { transform: rotate(180deg); }

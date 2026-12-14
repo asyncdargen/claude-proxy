@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AttributionPeriod, UserDto, WindowAttribution } from '../src/api';
 import { WindowAttributionBlock } from '../src/pages/WindowAttribution';
@@ -33,6 +33,12 @@ function serve(data = payload()) {
   vi.stubGlobal('fetch', fetcher);
   return fetcher;
 }
+function storage(open: boolean) {
+  const values = new Map<string, string>(open ? [['cp.attribution.open', '1']] : []);
+  vi.stubGlobal('localStorage', { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); } });
+  return values;
+}
+beforeEach(() => { storage(true); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('polls every 30 seconds, preserves manual periods, marks stale observations and retains data after failure', async () => {
@@ -191,4 +197,17 @@ it('shows a service token apart from its owner, never as "you", with its own das
   const band = short.querySelector('path[data-series="service:routing:12"]')!;
   expect(band.getAttribute('stroke-dasharray')).toBe('4 3');
   expect(short.querySelector('path[data-series="user:42"]')!.getAttribute('stroke-dasharray')).toBeNull();
+});
+
+it('starts collapsed, loads nothing until expanded and remembers the choice', async () => {
+  const saved = storage(false);
+  const fetcher = serve();
+  await act(async () => { render(<WindowAttributionBlock user={user} />); });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Refresh attribution' })).toBeNull();
+  expect(screen.queryByText(/Estimated user split/)).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Expand' })); });
+  expect(fetcher).toHaveBeenCalled();
+  expect(saved.get('cp.attribution.open')).toBe('1');
+  expect(screen.getByRole('button', { name: 'Collapse' }).getAttribute('aria-expanded')).toBe('true');
 });

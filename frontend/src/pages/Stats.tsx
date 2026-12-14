@@ -57,8 +57,8 @@ export function Stats({ user }: { user: UserDto }) {
   }
   useEffect(() => { loadUsage(); loadWindows(); /* eslint-disable-next-line */ }, [endDate, days]);
   // pushes instead of the old 10s poll, which stays as the fallback while the socket is down
-  useLiveRefetch('usage', loadUsage, { fallbackMs: 10_000, minGapMs: 5_000 });
-  useLiveRefetch('limits', loadWindows, { enabled: canStats, fallbackMs: 10_000, minGapMs: 5_000 });
+  useLiveRefetch('usage', loadUsage, { fallbackMs: 10_000 });
+  useLiveRefetch('limits', loadWindows, { enabled: canStats, fallbackMs: 10_000 });
 
   // accounts present across any dataset, for the per-account picker
   const accountList = useMemo(() => {

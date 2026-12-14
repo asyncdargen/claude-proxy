@@ -61,7 +61,7 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   // Refetched when this user's usage is recorded (8s polls while the socket is down). The limit
   // card covers every source, so the source filter doesn't narrow which events count.
   const ownUsage = (e: LiveUsageEvent) => userId == null || e.userId == null || e.userId === userId;
-  useLiveRefetch<LiveUsageEvent>('usage', load, { fallbackMs: 8_000, minGapMs: 3_000, filter: ownUsage });
+  useLiveRefetch<LiveUsageEvent>('usage', load, { fallbackMs: 8_000, filter: ownUsage });
   // In-flight requests start long before their usage row lands: the `sessions` topic carries the
   // caller's own counts. Another user's view keeps the figure from their stats payload, and so
   // does a socket-down tab: the stats poll already carries it, and following the topic there would
@@ -116,12 +116,12 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   useEffect(() => { loadCharts(); /* eslint-disable-next-line */ }, [userId, days, endDate, sourceSel, live]);
   // the old 10s poll survives only as the socket-down fallback
   useLiveRefetch<LiveUsageEvent>('usage', loadUsageCharts, {
-    enabled: live == null, fallbackMs: 10_000, minGapMs: 5_000,
+    enabled: live == null, fallbackMs: 10_000,
     filter: (e) => ownUsage(e) && (source == null || e.source === source),
   });
   // only this user's personal accounts are charted
   useLiveRefetch<LimitEvent>('limits', loadWindowCharts, {
-    enabled: live == null, fallbackMs: 10_000, minGapMs: 5_000,
+    enabled: live == null, fallbackMs: 10_000,
     filter: (e) => windowAccountIds.current.has(e.accountId),
   });
 
@@ -423,7 +423,7 @@ function McpBlock({ userId, days, endDate, mode }: {
   }, [userId, days, endDate]);
   // MCP calls ride on proxy usage only; the old 10s poll is the socket-down fallback
   useLiveRefetch<LiveUsageEvent>('usage', () => loadRef.current(), {
-    fallbackMs: 10_000, minGapMs: 5_000,
+    fallbackMs: 10_000,
     filter: (e) => e.source === 'proxy' && (userId == null || e.userId == null || e.userId === userId),
   });
 

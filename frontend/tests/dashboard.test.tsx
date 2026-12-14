@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Dashboard } from '../src/pages/Dashboard';
 import { App } from '../src/App';
@@ -21,12 +21,17 @@ export function respond(data: unknown) {
   return Promise.resolve(new Response(JSON.stringify(data), { status: 200 }));
 }
 
+// window attribution starts collapsed; these tests look inside it
+beforeEach(() => {
+  const values = new Map<string, string>([['cp.attribution.open', '1']]);
+  vi.stubGlobal('localStorage', { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); }, removeItem: (k: string) => { values.delete(k); } });
+});
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('Dashboard permissions', () => {
   it.each(['/', '/dashboard', '/stats'])('opens Dashboard for only the attribution permission from %s', async (path) => {
     window.history.replaceState(null, '', path);
-    vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'cp.attribution.open' ? '1' : null), setItem: vi.fn() });
     vi.stubGlobal('fetch', vi.fn((url: string) => respond(url === '/api/auth/me'
       ? viewer(['STATS_VIEW_WINDOW_ATTRIBUTION'])
       : url.includes('window-attribution') ? { generatedAt: new Date().toISOString(), accounts: [] }

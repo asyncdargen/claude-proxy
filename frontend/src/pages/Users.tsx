@@ -5,6 +5,7 @@ import { AccountEditModal, ShareControl } from '../accounts';
 import { Check, Icon, ListSearch, Modal, NumberInput, Pager, Switch, usePaged, Wizard, WizardStep } from '../ui';
 import { SkeletonLine, SkeletonTable } from '../Skeleton';
 import { PermissionEditor } from '../PermissionEditor';
+import { useLiveRefetch } from '../live';
 import {
   byRank, describeLimit, inheritedByRole, LIMIT_KINDS, NO_LIMITS, resolveUser, RoleNode, toNode, wouldCycle,
 } from '../roles';
@@ -40,6 +41,8 @@ export function Users({ isAdmin, meId }: { isAdmin: boolean; meId?: number }) {
     } catch (e: any) { setErr(e.message); }
   }
   useEffect(() => { load(); }, []);
+  // "Spent today" follows the socket: only the user list moves with traffic.
+  useLiveRefetch('usage', () => { api.users().then(setUsers).catch(() => {}); }, { fallbackMs: 15_000 });
 
   if (err) return <div className="err">{err}</div>;
   const ctx: EditorCtx = { roles, groups, catalog, categories };

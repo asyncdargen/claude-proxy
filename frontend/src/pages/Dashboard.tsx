@@ -105,7 +105,7 @@ function UserAccountsSection({ activeAccountId }: { activeAccountId: number | nu
   // Readings change on limit updates of these accounts, spend on new usage; 15s polls while the
   // socket is down. A limits event for a shared account can't change this table.
   useLiveRefetch<LimitEvent | LiveUsageEvent>(['limits', 'usage'], load, {
-    fallbackMs: 15_000, minGapMs: 5_000,
+    fallbackMs: 15_000,
     filter: (e) => !('accountId' in e) || !accounts || accounts.some((a) => a.id === e.accountId),
   });
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SERIES_COLORS } from '../Chart';
 import { api, AttributionPeriod, UserDto, WindowAttribution } from '../api';
 import { useLiveRefetch } from '../live';
+import { Icon } from '../ui';
 import './window-attribution.css';
 
 function percent(value: number): string {
@@ -150,6 +151,8 @@ function PeriodCard({ kind, periods, user, now }: { kind: '5h' | '7d'; periods: 
   </section>;
 }
 
+const OPEN_KEY = 'cp.attribution.open';
+
 export function WindowAttributionBlock({ user }: { user: UserDto }) {
   const [data, setData] = useState<WindowAttribution | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +160,11 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const [refresh, setRefresh] = useState(0);
+  // Collapsed by default and remembered: a 30-day computation nobody should pay for unasked.
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem(OPEN_KEY) === '1'; } catch { return false; } });
+  const setOpen = (v: boolean) => { setOpenState(v); try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
   useEffect(() => {
+    if (!open) return;
     let controller: AbortController | null = null;
     let stopped = false;
     async function load() {
@@ -175,17 +182,23 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
     }
     load();
     return () => { stopped = true; controller?.abort(); };
-  }, [refresh]);
-  // Re-read when a window reading moves (a 30-day computation: at most every 15s), every 30s
-  // while the socket is down. Hidden tabs do neither and refresh as soon as they are visible again.
-  useLiveRefetch('limits', () => setRefresh((r) => r + 1), { fallbackMs: 30_000, delayMs: 1_000, minGapMs: 15_000 });
+  }, [refresh, open]);
+  // Re-read when a window reading moves (a 30-day computation: at most every 3s), every 30s
+  // while the socket is down — only while expanded. Hidden tabs refresh once visible again.
+  useLiveRefetch('limits', () => setRefresh((r) => r + 1), { enabled: open, fallbackMs: 30_000, delayMs: 300, minGapMs: 3_000 });
   const account = data?.accounts.find((a) => a.accountId === accountId) ?? defaultAccount(data?.accounts ?? []);
   return <section className="attribution-block" aria-label="Window attribution">
     <div className="section-head">
       <h2>Window attribution</h2>
-      <button className="ghost sm" onClick={() => setRefresh((r) => r + 1)}>Refresh attribution</button>
+      <div className="row attribution-actions">
+        {open && <button className="ghost sm" onClick={() => setRefresh((r) => r + 1)}>Refresh attribution</button>}
+        <button className="ghost sm attribution-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Collapse' : 'Expand'}
+          <span className={'attribution-chevron' + (open ? ' open' : '')}><Icon name="chevron-down" size={14} /></span>
+        </button>
+      </div>
     </div>
-    <p className="hint">Estimated user split · weighted by request cost/tokens; a request is credited at most what its cost is worth at the period's rate, so unallocated includes gaps, delayed measurements and usage outside the proxy. Percentages are of one account quota, not shares of usage.</p>
+    {open && <>
     {!!data?.accounts.length && <label className="attribution-field attribution-account"><span>Attribution account</span>
       <select value={account?.accountId} onChange={(e) => setAccountId(Number(e.target.value))}>
         {data.accounts.map((a) => <option key={a.accountId} value={a.accountId}>{a.accountName} · {a.provider} · #{a.accountId}</option>)}
@@ -199,5 +212,6 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
       {(['5h', '7d'] as const).map((kind) => <PeriodCard key={`${account.accountId}:${kind}`} kind={kind}
         periods={account.windows.find((w) => w.kind === kind)?.periods ?? []} user={user} now={now} />)}
     </div>}
+    </>}
   </section>;
 }

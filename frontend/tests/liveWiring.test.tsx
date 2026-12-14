@@ -77,7 +77,7 @@ describe('Dashboard on the live socket', () => {
 });
 
 describe('usage events', () => {
-  it('coalesce into one refetch about a second later', () => {
+  it('coalesce into one near-instant refetch', () => {
     vi.useFakeTimers();
     const handlers: Array<(d: unknown) => void> = [];
     vi.spyOn(live, 'onEvent').mockImplementation((topic: string, h: (d: unknown) => void) => {
@@ -91,10 +91,10 @@ describe('usage events', () => {
     act(() => { vi.advanceTimersByTime(5_000); });
     act(() => {
       handlers[0]({ source: 'proxy', userId: 42 });
-      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(100);
       handlers[0]({ source: 'proxy', userId: 42 });
       handlers[0]({ source: 'routing', userId: 42 });
-      vi.advanceTimersByTime(599);
+      vi.advanceTimersByTime(49);
     });
     expect(fn).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1); });
@@ -118,7 +118,7 @@ describe('usage events', () => {
     expect(tokenReads()).toBe(1);
     await act(async () => { handlers.forEach((h) => h({ source: 'routing', userId: 42 })); await vi.advanceTimersByTimeAsync(5_000); });
     expect(tokenReads()).toBe(1);
-    await act(async () => { handlers.forEach((h) => h({ source: 'proxy', userId: 42 })); await vi.advanceTimersByTimeAsync(999); });
+    await act(async () => { handlers.forEach((h) => h({ source: 'proxy', userId: 42 })); await vi.advanceTimersByTimeAsync(149); });
     expect(tokenReads()).toBe(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(tokenReads()).toBe(2);

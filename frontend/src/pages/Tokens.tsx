@@ -28,7 +28,7 @@ export function Tokens() {
   }, []);
   // refetched on this user's proxy usage; the old 10s poll is the socket-down fallback
   useLiveRefetch<LiveUsageEvent>('usage', load, {
-    fallbackMs: 10_000, minGapMs: 3_000,
+    fallbackMs: 10_000,
     filter: (e) => e.source === 'proxy' && (!me || e.userId == null || e.userId === me.id),
   });
 

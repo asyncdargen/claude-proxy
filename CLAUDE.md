@@ -387,7 +387,10 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   My Accounts follow `pool` / `my-accounts` (`useLiveTopic`, the old fetch as fallback); stats,
   token and attribution views refetch through `useLiveRefetch` on `usage` / `limits` events —
   coalesced (not a resetting debounce: under load there is an event per upstream response, so it
-  would never fire) with a per-page `minGapMs`, the old interval only while the socket is down.
+  would never fire): a burst is folded within `LIVE_DELAY_MS` (150 ms) and a page refetches at most once per
+  `LIVE_MIN_GAP_MS` (1 s), so stats move near-instantly; window attribution (a 30-day computation)
+  keeps 3 s and only runs while expanded — the block starts collapsed (`cp.attribution.open`). The old
+  interval only runs while the socket is down.
   `useLiveRefresh` (live chart ranges) is that hook on `usage`. `api.ts` `req()` sends every plain
   GET without an `AbortSignal` over the open socket via `registerSocketGet` (live.ts registers
   itself; api.ts never imports live.ts at runtime), mirroring the server's `allowedPath`

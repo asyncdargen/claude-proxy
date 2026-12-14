@@ -18,7 +18,7 @@ export const LIVE_REFRESH_MS = 5000;
  * into view refreshes at once. The one place live charts get fresh data from.
  */
 export function useLiveRefresh(enabled: boolean, ms: number, fn: () => void) {
-  useLiveRefetch('usage', fn, { enabled, fallbackMs: ms, delayMs: 1_000, minGapMs: 2_000 });
+  useLiveRefetch('usage', fn, { enabled, fallbackMs: ms });
 }
 
 /** "5 min" / "30 min" / "hour" / "day" — the unit in a chart title like "Spend per 5 min". */

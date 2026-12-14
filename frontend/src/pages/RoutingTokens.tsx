@@ -72,7 +72,7 @@ export function RoutingTokens() {
   }, []);
   // refetched on this user's routing usage; the old 10s poll is the socket-down fallback
   useLiveRefetch<LiveUsageEvent>('usage', load, {
-    fallbackMs: 10_000, minGapMs: 3_000,
+    fallbackMs: 10_000,
     filter: (e) => e.source === 'routing' && (!me || e.userId == null || e.userId === me.id),
   });
 

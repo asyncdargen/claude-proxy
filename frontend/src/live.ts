@@ -502,9 +502,17 @@ const RESYNC_GRACE_MS = 1_500;
  * [minGapMs]. "Maybe missed something" (reconnect, tab visible again, the fallback tick while the
  * socket is down) refetches at once. The page still does its own initial load.
  */
+/**
+ * Stats follow the socket near-instantly: a burst of events (several upstream responses landing
+ * together) is folded into one refetch this soon after the first…
+ */
+export const LIVE_DELAY_MS = 150;
+/** …and a page refetches at most this often, so steady traffic can't turn into a query storm. */
+export const LIVE_MIN_GAP_MS = 1_000;
+
 export function useLiveRefetch<T = unknown>(topics: EventTopic | EventTopic[], fn: () => void, options: LiveRefetchOptions<T> = {}): void {
-  const { enabled = true, fallbackMs = 10_000, delayMs = 1_000, filter } = options;
-  const minGapMs = options.minGapMs ?? delayMs;
+  const { enabled = true, fallbackMs = 10_000, delayMs = LIVE_DELAY_MS, filter } = options;
+  const minGapMs = options.minGapMs ?? LIVE_MIN_GAP_MS;
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const filterRef = useRef(filter);
