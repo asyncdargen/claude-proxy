@@ -160,6 +160,19 @@ object UsageRepo {
         cached?.toDoubleOrNull() ?: 0.0
     }
 
+    /** The metered datapaths. The total daily limit sums exactly these per-source counters. */
+    val LIMIT_SOURCES = listOf("proxy", "routing", "chat")
+
+    /**
+     * Today's (UTC) shared-pool spend over every datapath — what the total daily limit meters.
+     * Deliberately the sum of the per-source counters rather than a counter of its own: [record]
+     * only ever increments those, so the total cannot drift from them. Read under the spend lock,
+     * so a concurrent record lands in all of it or none of it.
+     */
+    fun dailyPoolSpendTotal(userId: Int): Double = synchronized(spendLock(userId)) {
+        LIMIT_SOURCES.sumOf { dailyPoolSpend(userId, it) }
+    }
+
     private fun spendLock(userId: Int): Any = spendLocks[Math.floorMod(userId, spendLocks.size)]
 
     private fun spendKey(userId: Int, source: String, ts: Instant): String =

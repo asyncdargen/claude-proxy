@@ -22,8 +22,11 @@ record usage or mark an active session. Responses use `Cache-Control: no-store`.
   accounts so clients can show exhausted windows. No account IDs, names,
   email addresses, device identifiers or credentials are returned.
 - `daily`: source-specific shared-pool spend (`used_usd`), cap (`limit_usd`,
-  null when unlimited), `exhausted`, and next UTC-day `resets_at`. Reaching the
-  shared cap does not disable the caller's personal accounts.
+  null when unlimited), `exhausted`, and next UTC-day `resets_at`, plus the
+  spend over all sources (`total_used_usd`) against the total cap
+  (`total_limit_usd`, null when unlimited). `exhausted` is true when either cap
+  is reached. Reaching the shared cap does not disable the caller's personal
+  accounts.
 
 ## Per-user attribution (opt-in)
 

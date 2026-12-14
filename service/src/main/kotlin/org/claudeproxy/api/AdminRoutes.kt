@@ -12,6 +12,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import kotlinx.coroutines.CancellationException
+import org.claudeproxy.access.LimitKind
 import org.claudeproxy.accounts.AccountPool
 import org.claudeproxy.accounts.AccountRepo
 import org.claudeproxy.accounts.AccountRuntime
@@ -870,15 +871,21 @@ private fun buildUserStats(
     val today = UsageRepo.userTotals(userId, startOfDay, source = source)
     val total = UsageRepo.userTotals(userId, source = source)
     val recent = UsageRepo.recentForUser(userId, 20, source)
+    val limits = org.claudeproxy.access.Access.of(userId)
+    val proxyToday = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "proxy").cost
+    val routingToday = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "routing").cost
+    val chatToday = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "chat").cost
     return MyStatsPayload(
         todayCost = today.cost, todayClean = today.clean, todayRequests = today.requests,
         totalCost = total.cost, totalClean = total.clean, totalRequests = total.requests,
-        dailyCostLimit = UserRepo.dailyLimitOf(userId),
-        proxyTodayCost = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "proxy").cost,
-        dailyRoutingCostLimit = UserRepo.dailyRoutingLimitOf(userId),
-        routingTodayCost = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "routing").cost,
-        dailyChatCostLimit = UserRepo.dailyChatLimitOf(userId),
-        chatTodayCost = UsageRepo.userTotals(userId, startOfLimitDay, globalOnly = true, source = "chat").cost,
+        dailyCostLimit = limits?.limit(LimitKind.PROXY),
+        proxyTodayCost = proxyToday,
+        dailyRoutingCostLimit = limits?.limit(LimitKind.ROUTING),
+        routingTodayCost = routingToday,
+        dailyChatCostLimit = limits?.limit(LimitKind.CHAT),
+        chatTodayCost = chatToday,
+        dailyTotalCostLimit = limits?.limit(LimitKind.TOTAL),
+        totalTodayCost = proxyToday + routingToday + chatToday,
         activeProxySessions = active.proxy,
         activeRoutingSessions = active.routing,
         perModel = UsageRepo.userPerModel(userId, source = source),

@@ -3,13 +3,15 @@
 // authority: what it enforces is GET /api/users/{id}/access.
 import type { LimitKindKey, RoleDto, RoleLimits } from './api';
 
+// The total comes first: it is the one an admin usually wants; the per-source ones narrow it further.
 export const LIMIT_KINDS: { key: LimitKindKey; field: keyof RoleLimits; label: string; hint: string }[] = [
+  { key: 'total', field: 'dailyTotalCostLimit', label: 'Total (all sources)', hint: 'caps proxy + routing + chat together; per-source limits still apply' },
   { key: 'proxy', field: 'dailyCostLimit', label: 'Claude Code proxy', hint: 'cxp_ tokens' },
   { key: 'routing', field: 'dailyRoutingCostLimit', label: 'API routing', hint: 'OpenAI/Anthropic gateways' },
   { key: 'chat', field: 'dailyChatCostLimit', label: 'Built-in chat', hint: 'chat page' },
 ];
 
-export const NO_LIMITS: RoleLimits = { dailyCostLimit: null, dailyRoutingCostLimit: null, dailyChatCostLimit: null };
+export const NO_LIMITS: RoleLimits = { dailyCostLimit: null, dailyRoutingCostLimit: null, dailyChatCostLimit: null, dailyTotalCostLimit: null };
 
 /** A role reduced to its own settings — what the rules walk. */
 export interface RoleNode {

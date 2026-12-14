@@ -210,6 +210,8 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
         <div className="card"><div className="label">Spent today{srcHint}</div><div className="value">{fmtUsd(s.todayCost)}</div><div className="hint">{fmtUsd(s.totalCost)} all-time</div></div>
         <div className="card" style={{ minWidth: 220 }}>
           <div className="label">Daily limits</div>
+          {/* the all-sources cap, only when one is set: it applies on top of the three below */}
+          {s.dailyTotalCostLimit != null && <LimitRow label="total (all sources)" used={s.totalTodayCost ?? 0} limit={s.dailyTotalCostLimit} />}
           <LimitRow label="proxy" used={s.proxyTodayCost} limit={s.dailyCostLimit} />
           <LimitRow label="routing" used={s.routingTodayCost} limit={s.dailyRoutingCostLimit} />
           <LimitRow label="chat" used={s.chatTodayCost} limit={s.dailyChatCostLimit} />

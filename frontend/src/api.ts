@@ -14,6 +14,8 @@ export interface UserDto {
   dailyCostLimit: number | null;
   dailyRoutingCostLimit: number | null;
   dailyChatCostLimit: number | null;
+  // proxy + routing + chat combined; applies on top of the three above
+  dailyTotalCostLimit?: number | null;
   preferGlobalPool: boolean;
   // admin-set; only used to link a first SSO login
   email?: string | null;
@@ -26,6 +28,7 @@ export interface UserDto {
   todayCost: number;
   todayRoutingCost: number;
   todayChatCost: number;
+  todayTotalCost?: number;
   todayInputTokens: number;
   todayOutputTokens: number;
   // /auth/me only: set while an admin views the panel as another user (this DTO is then that user)
@@ -269,6 +272,8 @@ export interface RoleDto {
   limits?: RoleLimits;
   userCount?: number;
   effective?: RoleEffective | null;
+  /** The system administrator role: can't be deleted, renamed or lose ADMIN. */
+  system?: boolean;
 }
 
 /** Per-day USD limits; null = none from this layer. */
@@ -276,6 +281,8 @@ export interface RoleLimits {
   dailyCostLimit: number | null;
   dailyRoutingCostLimit: number | null;
   dailyChatCostLimit: number | null;
+  /** proxy + routing + chat combined */
+  dailyTotalCostLimit: number | null;
 }
 
 /** A role after inheritance; `from` names the role (itself or an ancestor) supplying each value. */
@@ -286,7 +293,7 @@ export interface RoleEffective {
   limits: { kind: LimitKindKey; value: number; from: string }[];
 }
 
-export type LimitKindKey = 'proxy' | 'routing' | 'chat';
+export type LimitKindKey = 'total' | 'proxy' | 'routing' | 'chat';
 
 /** One permission as the editor shows it (served by the backend, never hardcoded). */
 export interface PermissionInfo { name: string; label: string; description: string; category: string }
@@ -367,6 +374,9 @@ export interface ChatSettingsDto {
   responseStyle: string | null;
   dailyChatCostLimit: number | null;
   todayChatCost: number;
+  // the limit over proxy + routing + chat combined, which chat turns have to pass too
+  dailyTotalCostLimit?: number | null;
+  todayTotalCost?: number;
 }
 
 /** One turn of a temporary chat, replayed to the server (nothing about it is stored). */
@@ -771,6 +781,8 @@ export interface MyStats {
   routingTodayCost: number;           // spend counted against dailyRoutingCostLimit today
   dailyChatCostLimit: number | null;
   chatTodayCost: number;              // spend counted against dailyChatCostLimit today
+  dailyTotalCostLimit?: number | null;
+  totalTodayCost?: number;            // proxy + routing + chat, counted against dailyTotalCostLimit today
   activeProxySessions: number;        // this user's in-flight requests, by datapath
   activeRoutingSessions: number;
   perModel: ModelUsage[]; perModelToday: ModelUsage[]; recent: UsageEvent[];

@@ -109,10 +109,12 @@ class DatapathService(private val pool: AccountPool) {
             return ResolveResult(userId, tokenId, null, false, null, null, order.map { it.toCandidate() }, sysPrompt, forcedModel, free = true)
         }
 
-        // Per-user daily USD limit is a shared-pool constraint; personal accounts are exempt.
-        val costLimit = access.limit(if (routing) org.claudeproxy.access.LimitKind.ROUTING else org.claudeproxy.access.LimitKind.PROXY)
-        val usedCost = if (costLimit != null) cachedDailySpend(userId, if (routing) "routing" else "proxy") else 0.0
-        val overLimit = costLimit != null && usedCost >= costLimit
+        // Per-user daily USD limits (this datapath's own + the total over all of them) are a
+        // shared-pool constraint; personal accounts are exempt.
+        val daily = DailyLimits.check(access, userId, if (routing) "routing" else "proxy")
+        val costLimit = daily.limit
+        val usedCost = daily.used
+        val overLimit = daily.over
 
         val order = if (overLimit) pool.selectionOrderOwned(userId) else pool.selectionOrder(userId, allowedGroups, personalFirst, allowGlobal)
         order.firstOrNull()?.let { pool.markActive(it.id) }

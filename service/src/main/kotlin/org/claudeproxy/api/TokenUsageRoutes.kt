@@ -14,6 +14,7 @@ import org.claudeproxy.model.WindowKind
 import org.claudeproxy.model.WindowLimit
 import org.claudeproxy.repo.ProxyTokenRepo
 import org.claudeproxy.repo.RoutingTokenRepo
+import org.claudeproxy.repo.UsageRepo
 import org.claudeproxy.repo.UserRepo
 import org.claudeproxy.repo.WindowAttributionRepo
 import java.time.Instant
@@ -47,7 +48,11 @@ data class TokenAccountLimits(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val attribution: TokenAttribution? = null,
 )
 @Serializable
-data class TokenDailyLimit(val used_usd: Double, val limit_usd: Double?, val exhausted: Boolean, val resets_at: Long)
+data class TokenDailyLimit(
+    val used_usd: Double, val limit_usd: Double?, val exhausted: Boolean, val resets_at: Long,
+    // proxy + routing + chat combined, against the total limit (null = unlimited)
+    val total_used_usd: Double = 0.0, val total_limit_usd: Double? = null,
+)
 @Serializable
 data class TokenUsageSnapshot(
     val snapshot_at: Long,
@@ -149,7 +154,10 @@ fun Route.tokenUsageRoutes(pool: AccountPool, datapath: DatapathService) {
             ?: return@get call.respond(HttpStatusCode.Unauthorized, MessageResponse("Invalid API token"))
         val cap = access.limit(if (routing) org.claudeproxy.access.LimitKind.ROUTING else org.claudeproxy.access.LimitKind.PROXY)
         val spent = datapath.cachedDailySpend(user.id, source)
-        val exhausted = cap != null && spent >= cap
+        val totalCap = access.limit(org.claudeproxy.access.LimitKind.TOTAL)
+        val totalSpent = UsageRepo.dailyPoolSpendTotal(user.id)
+        // the same decision the resolve makes: own limit and the all-sources total both need room
+        val exhausted = org.claudeproxy.datapath.DailyLimits.check(access, user.id, source).over
         val groups = access.allowedGroups
         val allowGlobal = access.allowGlobal
         val (scope, eligible) = pool.quotaSnapshot(
@@ -176,6 +184,6 @@ fun Route.tokenUsageRoutes(pool: AccountPool, datapath: DatapathService) {
         call.respond(TokenUsageSnapshot(snapshot_at=now.epochSecond, source=source, next_account_index=next,
             available_accounts=accounts.count { it.available }, rate_limits=next?.let { accounts[it].rate_limits },
             daily=TokenDailyLimit(spent, cap, exhausted, now.atZone(ZoneOffset.UTC).toLocalDate().plusDays(1)
-                .atStartOfDay(ZoneOffset.UTC).toEpochSecond()), accounts=accounts))
+                .atStartOfDay(ZoneOffset.UTC).toEpochSecond(), totalSpent, totalCap), accounts=accounts))
     }
 }

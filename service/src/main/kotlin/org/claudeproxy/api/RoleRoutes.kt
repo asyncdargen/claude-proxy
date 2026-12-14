@@ -148,7 +148,7 @@ data class UpdateRoleRequest(
     override val parents: List<Int>? = null,
     override val allGroups: Boolean? = null,
     override val groups: List<Int>? = null,
-    // present = replace all three limits (a null inside clears that one); absent = unchanged
+    // present = replace all four limits (a null inside clears that one); absent = unchanged
     override val limits: RoleLimitsDto? = null,
 ) : RoleCreateOrUpdate
 
@@ -196,7 +196,11 @@ fun Route.accessRoutes(pool: AccountPool) {
         val id = call.parameters["id"]?.toIntOrNull()
             ?: return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         guardRoleWrite(me, id, null)
-        RoleRepo.delete(id)
+        try {
+            RoleRepo.delete(id)
+        } catch (e: org.claudeproxy.repo.SystemRoleException) {
+            return@delete call.respond(HttpStatusCode.BadRequest, MessageResponse(e.message!!))
+        }
         call.respond(OkResponse())
     }
 
@@ -228,7 +232,7 @@ fun Route.accessRoutes(pool: AccountPool) {
         val id = try {
             UserRepo.create(
                 req.username, req.password, req.roles, req.allowedGroups, req.dailyCostLimit, req.dailyRoutingCostLimit,
-                req.dailyChatCostLimit, email, req.extraPermissions,
+                req.dailyChatCostLimit, email, req.extraPermissions, req.dailyTotalCostLimit,
             )
         } catch (e: org.claudeproxy.repo.EmailTakenException) {
             return@post call.respond(HttpStatusCode.Conflict, MessageResponse(e.message!!))
@@ -253,7 +257,7 @@ fun Route.accessRoutes(pool: AccountPool) {
             UserRepo.update(
                 id, req.password, req.enabled, req.roles, req.allowedGroups, req.dailyCostLimit, req.clearDailyLimit,
                 req.dailyRoutingCostLimit, req.clearRoutingLimit, req.dailyChatCostLimit, req.clearChatLimit, email,
-                req.clearEmail, req.extraPermissions,
+                req.clearEmail, req.extraPermissions, req.dailyTotalCostLimit, req.clearTotalLimit,
             )
             if (username != null) UserRepo.rename(id, username)
         } catch (e: org.claudeproxy.repo.EmailTakenException) {

@@ -78,7 +78,7 @@ export function Users({ isAdmin, meId }: { isAdmin: boolean; meId?: number }) {
   );
 }
 
-interface EditorCtx { roles: RoleDto[]; groups: GroupDto[]; catalog: PermissionInfo[]; categories: string[] }
+export interface EditorCtx { roles: RoleDto[]; groups: GroupDto[]; catalog: PermissionInfo[]; categories: string[] }
 
 /* ------------------------------------------------------------------ lists */
 
@@ -165,7 +165,8 @@ export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: 
               <button key={r.id} type="button" className="rlist-row" role="listitem" onClick={() => onOpen(r)}>
                 <span className="rlist-main">
                   <span className="rlist-name"><b>{r.name}</b><span className="badge muted" title="Rank: the higher role's limits win">rank {r.rank ?? 0}</span>
-                    {admin && <span className="badge accent">admin</span>}</span>
+                    {admin && <span className="badge accent">admin</span>}
+                    {r.system && <span className="badge muted" title="System role — can't be deleted">system</span>}</span>
                   {r.description && <span className="hint ellipsis">{r.description}</span>}
                 </span>
                 <span className="rlist-meta">
@@ -243,8 +244,10 @@ const limitOrDefault = (v: number | null | undefined) => v ?? 5;
 
 /* ------------------------------------------------------------------ role dialog */
 
-function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx: EditorCtx; onClose: () => void; onSaved: () => void }) {
+export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx: EditorCtx; onClose: () => void; onSaved: () => void }) {
   const isNew = role == null;
+  // the system administrator role: the server refuses deleting, renaming it or dropping ADMIN
+  const isSystem = !!role?.system;
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
   const [rank, setRank] = useState(role?.rank ?? 0);
@@ -264,6 +267,7 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
   const draft: RoleNode = { id: selfId, name: name || '(this role)', rank, permissions: perms, parents, allGroups, groups, limits: NO_LIMITS };
   const inherited = inheritedByRole(draft, ctx.roles);
   const lockedPerms = new Map([...inherited.permissions].map(([p, from]) => [p, [from]]));
+  const shownLocked = isSystem ? new Map([...lockedPerms, ['ADMIN', ['system role']]]) : lockedPerms;
   const lockedGroups = new Map([...inherited.groups].map(([g, from]) => [g, [from]]));
 
   async function save() {
@@ -271,7 +275,8 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
     const limits: RoleLimits = { ...NO_LIMITS };
     LIMIT_KINDS.forEach(({ key, field }) => { limits[field] = limOn[key] ? limVal[key] : null; });
     const body = {
-      name: name.trim(), description, rank, parents, permissions: perms.filter((p) => !lockedPerms.has(p)),
+      name: name.trim(), description, rank, parents,
+      permissions: [...new Set([...perms.filter((p) => !lockedPerms.has(p)), ...(isSystem ? ['ADMIN'] : [])])],
       allGroups, groups: groups.filter((g) => !lockedGroups.has(g)), limits,
     };
     try {
@@ -289,7 +294,8 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
       key: 'general', title: 'General', invalid: name.trim() ? null : 'Name is required',
       content: (
         <>
-          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} autoFocus={isNew} /></label>
+          <label className="field"><span>Name{isSystem && <span className="hint"> · system role, can't be renamed</span>}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus={isNew} disabled={isSystem} /></label>
           <label className="field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this role is for" /></label>
           <div className="field">
             <span>Rank</span>
@@ -312,13 +318,14 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
               </div>
             )}
           </div>
-          {!isNew && <div className="danger-zone"><button type="button" className="sm danger" onClick={del}>Delete role</button></div>}
+          {isSystem ? <p className="hint">System role — can't be deleted.</p>
+            : !isNew && <div className="danger-zone"><button type="button" className="sm danger" onClick={del}>Delete role</button></div>}
         </>
       ),
     },
     {
       key: 'perms', title: 'Permissions', hint: 'Inherited permissions are locked; change them on the parent role.',
-      content: <PermissionEditor catalog={ctx.catalog} categories={ctx.categories} value={perms} onChange={setPerms} locked={lockedPerms} />,
+      content: <PermissionEditor catalog={ctx.catalog} categories={ctx.categories} value={perms} onChange={setPerms} locked={shownLocked} />,
     },
     {
       key: 'pools', title: 'Pools', hint: 'Which account groups this role may route through. Ungrouped accounts are always in reach; the shared pool itself needs the Shared pool permission.',
@@ -334,7 +341,7 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
       ),
     },
     {
-      key: 'limits', title: 'Spending limits', hint: 'Daily USD on the shared pool, per datapath. Off = this role sets none, so a parent\'s applies (or none).',
+      key: 'limits', title: 'Spending limits', hint: 'Daily USD on the shared pool: a total plus one per datapath. Off = this role sets none, so a parent\'s applies (or none).',
       content: (
         <>
           {LIMIT_KINDS.map(({ key, label, hint }) => {
@@ -359,7 +366,7 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
 
 /* ------------------------------------------------------------------ user dialog */
 
-function UserModal({ user, ctx, meId, onClose, onSaved }: {
+export function UserModal({ user, ctx, meId, onClose, onSaved }: {
   user: UserDto | null; ctx: EditorCtx; meId?: number; onClose: () => void; onSaved: () => void;
 }) {
   const navigate = useNavigate();
@@ -392,6 +399,7 @@ function UserModal({ user, ctx, meId, onClose, onSaved }: {
         await api.createUser({
           username: username.trim(), password, email: email.trim() || null, roles: selRoles, extraPermissions, allowedGroups,
           dailyCostLimit: individual.dailyCostLimit, dailyRoutingCostLimit: individual.dailyRoutingCostLimit, dailyChatCostLimit: individual.dailyChatCostLimit,
+          dailyTotalCostLimit: individual.dailyTotalCostLimit,
         });
       } else {
         const body: any = { roles: selRoles, extraPermissions, allowedGroups, enabled };
@@ -401,6 +409,7 @@ function UserModal({ user, ctx, meId, onClose, onSaved }: {
         if (limOn.proxy) body.dailyCostLimit = limVal.proxy; else body.clearDailyLimit = true;
         if (limOn.routing) body.dailyRoutingCostLimit = limVal.routing; else body.clearRoutingLimit = true;
         if (limOn.chat) body.dailyChatCostLimit = limVal.chat; else body.clearChatLimit = true;
+        if (limOn.total) body.dailyTotalCostLimit = limVal.total; else body.clearTotalLimit = true;
         await api.updateUser(user!.id, body);
       }
       onSaved();

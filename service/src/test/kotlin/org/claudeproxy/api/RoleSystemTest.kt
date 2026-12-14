@@ -27,6 +27,7 @@ import org.claudeproxy.model.Permission
 import org.claudeproxy.repo.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.deleteWhere
+import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
@@ -112,6 +113,177 @@ class RoleSystemTest {
         assertTrue(limited.overLimit)
         assertEquals(0.0, limited.dailyLimitUsd)
         assertTrue(limited.candidates.isEmpty(), "over the limit only personal accounts remain")
+    }
+
+    // ---- built-in roles: seeded once, the system role is protected ----
+
+    @Test fun `fresh database gets the four built-in roles and the bootstrap admin`() {
+        val roles = RoleRepo.list()
+        assertEquals(setOf("admin", "manager", "viewer", "user"), roles.map { it.name }.toSet())
+        assertEquals(listOf("admin"), roles.filter { it.system }.map { it.name })
+        assertEquals(listOf("admin"), UserRepo.get(1)!!.roles)
+        assertEquals(Permission.entries.toSet(), UserRepo.permissionsOf(1))
+    }
+
+    @Test fun `a deleted built-in role stays deleted across restarts`() {
+        RoleRepo.delete(roleId("viewer"))
+        RoleRepo.delete(roleId("user"))
+        freshDbAt(file)
+        freshDbAt(file)
+        assertEquals(setOf("admin", "manager"), RoleRepo.list().map { it.name }.toSet())
+    }
+
+    @Test fun `upgrade from before the seed marker creates nothing and flags the admin role`() {
+        RoleRepo.delete(roleId("viewer"))
+        transaction {
+            Roles.update { it[system] = false }
+            Settings.deleteWhere { (key eq "seeded:builtin_roles") or (key eq "migrated:system_role") }
+        }
+        freshDbAt(file)
+        val roles = RoleRepo.list()
+        assertEquals(setOf("admin", "manager", "user"), roles.map { it.name }.toSet())
+        assertEquals(listOf("admin"), roles.filter { it.system }.map { it.name })
+        // the backfill ran once; the next start leaves everything as it is
+        freshDbAt(file)
+        assertEquals(listOf("admin"), RoleRepo.list().filter { it.system }.map { it.name })
+        assertEquals(setOf("admin", "manager", "user"), RoleRepo.list().map { it.name }.toSet())
+    }
+
+    @Test fun `the system role cannot be deleted, renamed or lose ADMIN`() = testApplication {
+        application { mount() }
+        val adminC = client.get("/test-login/1").headers[HttpHeaders.SetCookie]!!.substringBefore(';')
+        suspend fun send(m: HttpMethod, path: String, body: String? = null) = client.request(path) {
+            method = m; header(HttpHeaders.Cookie, adminC)
+            if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
+        }
+        val admin = roleId("admin")
+        val del = send(HttpMethod.Delete, "/api/roles/$admin")
+        assertEquals(HttpStatusCode.BadRequest, del.status)
+        assertTrue("can't be deleted" in del.bodyAsText(), del.bodyAsText())
+        assertEquals(HttpStatusCode.BadRequest, send(HttpMethod.Patch, "/api/roles/$admin", """{"name":"root"}""").status)
+        val dropAdmin = send(HttpMethod.Patch, "/api/roles/$admin", """{"permissions":["PROXY_USE"]}""")
+        assertEquals(HttpStatusCode.BadRequest, dropAdmin.status)
+        assertTrue("ADMIN" in dropAdmin.bodyAsText())
+        // unchanged name + ADMIN kept is an ordinary edit
+        assertEquals(HttpStatusCode.OK, send(HttpMethod.Patch, "/api/roles/$admin",
+            """{"name":"admin","permissions":["ADMIN"],"limits":{"dailyTotalCostLimit":7}}""").status)
+        val after = RoleRepo.get(admin)!!
+        assertEquals("admin", after.name); assertEquals(listOf("ADMIN"), after.permissions)
+        assertEquals(7.0, after.limits.dailyTotalCostLimit)
+        // other built-in roles are ordinary
+        assertEquals(HttpStatusCode.OK, send(HttpMethod.Delete, "/api/roles/${roleId("viewer")}").status)
+        assertEquals(Permission.entries.toSet(), UserRepo.permissionsOf(1))
+    }
+
+    // ---- total daily limit ----
+
+    @Test fun `total limit blocks when proxy + routing + chat reach it while each source is under its own`() = runBlocking {
+        val shared = AccountRepo.create(
+            name = "shared", type = AccountType.OAUTH, groupId = null, priority = 1, threshold = 0.9, kind = AccountKind.PRO,
+            secret = AccountSecret(accessToken = "sk-ant-oat-X", refreshToken = "r"), createdBy = 1,
+        )
+        RoleRepo.create(RoleInput(name = "metered", rank = 5, permissions = listOf("PROXY_USE", "ROUTING_USE", "CHAT_USE", "POOL_GLOBAL_USE")))
+        val uid = UserRepo.create("m", "pw", listOf("metered"), emptyList(), null)
+        val personal = AccountRepo.create(
+            name = "own", type = AccountType.OAUTH, groupId = null, priority = 1, threshold = 0.9, kind = AccountKind.PRO,
+            secret = AccountSecret(accessToken = "sk-ant-oat-Y", refreshToken = "r"), createdBy = uid, ownerId = uid,
+        )
+        val pool = AccountPool().also { it.reload() }
+        val svc = DatapathService(pool)
+        val proxyTok = ProxyTokenRepo.create(uid, "p").token!!
+        val routingTok = RoutingTokenRepo.create(uid, "r").token!!
+        val billed = BilledUsage(input = 1_000_000)
+        val model = "claude-sonnet-4-6"
+        val cost = ModelPriceRepo.costOf(model, billed)
+        assertTrue(cost > 0)
+        // per-source limits far away; the total sits between 2 and 3 requests' worth
+        RoleRepo.update(roleId("metered"), RoleInput(limits = RoleLimitsDto(
+            dailyCostLimit = cost * 10, dailyRoutingCostLimit = cost * 10, dailyChatCostLimit = cost * 10,
+            dailyTotalCostLimit = cost * 2.5,
+        )))
+        assertEquals(cost * 2.5, Access.of(uid)!!.limit(LimitKind.TOTAL))
+
+        // personal-account spend is the user's own quota: never counted
+        repeat(5) { s -> UsageRepo.record(personal, uid, billed, 200, model, listOf("proxy", "routing", "chat")[s % 3]) }
+        assertEquals(0.0, UsageRepo.dailyPoolSpendTotal(uid))
+        UsageRepo.record(shared, uid, billed, 200, model, "proxy")
+        UsageRepo.record(shared, uid, billed, 200, model, "routing")
+        assertFalse(svc.resolve(proxyTok, "POST", "/v1/messages").overLimit)
+        assertFalse(svc.resolve(routingTok, "POST", "/v1/messages", source = "routing").overLimit)
+
+        UsageRepo.record(shared, uid, billed, 200, model, "chat")
+        assertEquals(cost * 3, UsageRepo.dailyPoolSpendTotal(uid), 1e-9)
+        // the cached total agrees with a cold read of the database
+        org.claudeproxy.cache.MemoryCache.clear()
+        assertEquals(cost * 3, UsageRepo.dailyPoolSpendTotal(uid), 1e-9)
+        val p = svc.resolve(proxyTok, "POST", "/v1/messages")
+        assertTrue(p.overLimit)
+        assertEquals(cost * 2.5, p.dailyLimitUsd)
+        assertEquals(listOf(personal), p.candidates.map { it.accountId }, "over the total only personal accounts remain")
+        assertTrue(svc.resolve(routingTok, "POST", "/v1/messages", source = "routing").overLimit)
+        assertTrue(org.claudeproxy.datapath.DailyLimits.check(Access.of(uid)!!, uid, "chat").over)
+        // each per-source limit on its own would still have let all three through
+        listOf("proxy", "routing", "chat").forEach { assertTrue(UsageRepo.dailyPoolSpend(uid, it) < cost * 10) }
+
+        // a user override wins over the role's total, in both directions
+        UserRepo.update(uid, null, null, null, null, null, false, dailyTotalCostLimit = cost * 100)
+        assertFalse(svc.resolve(proxyTok, "POST", "/v1/messages").overLimit)
+        UserRepo.update(uid, null, null, null, null, null, false, clearTotalLimit = true)
+        assertTrue(svc.resolve(proxyTok, "POST", "/v1/messages").overLimit)
+        // the per-source limit still applies on its own when the total has room
+        RoleRepo.update(roleId("metered"), RoleInput(limits = RoleLimitsDto(dailyCostLimit = cost / 2)))
+        val own = svc.resolve(proxyTok, "POST", "/v1/messages")
+        assertTrue(own.overLimit); assertEquals(cost / 2, own.dailyLimitUsd)
+        assertFalse(svc.resolve(routingTok, "POST", "/v1/messages", source = "routing").overLimit)
+    }
+
+    @Test fun `total limit round-trips through user and role routes and the access explanation`() = testApplication {
+        application { mount() }
+        val adminC = client.get("/test-login/1").headers[HttpHeaders.SetCookie]!!.substringBefore(';')
+        suspend fun send(m: HttpMethod, path: String, body: String? = null) = client.request(path) {
+            method = m; header(HttpHeaders.Cookie, adminC)
+            if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
+        }
+        val created = send(HttpMethod.Post, "/api/roles", """{"name":"capped","rank":4,"limits":{"dailyTotalCostLimit":12.5}}""")
+        assertEquals(12.5, json.decodeFromString<RolesPayload>(created.bodyAsText()).roles.single { it.name == "capped" }.limits.dailyTotalCostLimit)
+        val user = json.decodeFromString<org.claudeproxy.model.UserDto>(
+            send(HttpMethod.Post, "/api/users", """{"username":"t","password":"pw","roles":["capped"]}""").bodyAsText())
+        assertEquals(12.5, user.dailyTotalCostLimit)
+        assertNull(user.individualLimits.dailyTotalCostLimit)
+        var access = json.decodeFromString<EffectiveAccessDto>(send(HttpMethod.Get, "/api/users/${user.id}/access").bodyAsText())
+        val total = access.limits.single { it.kind == "total" }
+        assertEquals(12.5, total.value); assertEquals("role", total.source); assertEquals("capped", total.role)
+
+        val patched = json.decodeFromString<org.claudeproxy.model.UserDto>(
+            send(HttpMethod.Patch, "/api/users/${user.id}", """{"dailyTotalCostLimit":3}""").bodyAsText())
+        assertEquals(3.0, patched.dailyTotalCostLimit); assertEquals(3.0, patched.individualLimits.dailyTotalCostLimit)
+        access = json.decodeFromString(send(HttpMethod.Get, "/api/users/${user.id}/access").bodyAsText())
+        assertEquals("user", access.limits.single { it.kind == "total" }.source)
+        val cleared = json.decodeFromString<org.claudeproxy.model.UserDto>(
+            send(HttpMethod.Patch, "/api/users/${user.id}", """{"clearTotalLimit":true}""").bodyAsText())
+        assertEquals(12.5, cleared.dailyTotalCostLimit); assertNull(cleared.individualLimits.dailyTotalCostLimit)
+    }
+
+    @Test fun `upgrade adds the total-limit and system columns without changing access`() {
+        val g = GroupRepo.create("team")
+        val uid = UserRepo.create("legacy", "pw", listOf("user"), listOf(g), 2.5, 1.0, 0.5)
+        val before = Access.of(uid)!!
+        // a database from before this release: no new columns, no markers
+        transaction {
+            exec("ALTER TABLE users DROP COLUMN daily_total_cost_limit")
+            exec("ALTER TABLE roles DROP COLUMN daily_total_cost_limit")
+            exec("ALTER TABLE roles DROP COLUMN system_role")
+            Settings.deleteWhere { (key eq "seeded:builtin_roles") or (key eq "migrated:system_role") }
+        }
+        freshDbAt(file)
+        val after = Access.of(uid)!!
+        assertEquals(before.permissions, after.permissions)
+        assertEquals(before.allowedGroups, after.allowedGroups)
+        assertEquals(before.limits, after.limits)
+        assertNull(after.limit(LimitKind.TOTAL))
+        assertEquals(setOf("admin", "manager", "viewer", "user"), RoleRepo.list().map { it.name }.toSet())
+        assertTrue(RoleRepo.get(roleId("admin"))!!.system)
+        assertEquals(Permission.entries.toSet(), UserRepo.permissionsOf(1))
     }
 
     // ---- routes ----

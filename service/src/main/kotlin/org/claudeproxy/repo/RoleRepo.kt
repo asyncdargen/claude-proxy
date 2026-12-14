@@ -24,12 +24,13 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 
-/** A role's three per-day USD limits; null = this role sets none. */
+/** A role's per-day USD limits (three per source + the combined total); null = this role sets none. */
 @Serializable
 data class RoleLimitsDto(
     val dailyCostLimit: Double? = null,
     val dailyRoutingCostLimit: Double? = null,
     val dailyChatCostLimit: Double? = null,
+    val dailyTotalCostLimit: Double? = null,
 )
 
 /** A value after inheritance and the role (self or ancestor) it comes from. */
@@ -64,6 +65,8 @@ data class RoleDto(
     val limits: RoleLimitsDto = RoleLimitsDto(),
     val userCount: Int = 0,
     val effective: RoleEffectiveDto? = null,
+    /** The system administrator role: no delete, no rename, ADMIN stays. */
+    val system: Boolean = false,
 )
 
 /** Create/update input for a role. On update a null field is left unchanged. */
@@ -79,6 +82,9 @@ data class RoleInput(
 )
 
 class RoleCycleException : IllegalArgumentException("role inheritance would form a cycle")
+
+/** A write the system role refuses: deleting it, renaming it, or taking ADMIN off it. */
+class SystemRoleException(message: String) : IllegalArgumentException(message)
 
 object RoleRepo {
     private const val GRAPH_KEY = "cp:roles:graph"
@@ -108,7 +114,8 @@ object RoleRepo {
                 permissions = perms[id].orEmpty().sorted(), parents = parents[id].orEmpty().sorted(),
                 allGroups = r[Roles.allGroups], groups = groups[id].orEmpty().sorted(),
                 dailyCostLimit = r[Roles.dailyCostLimit], dailyRoutingCostLimit = r[Roles.dailyRoutingCostLimit],
-                dailyChatCostLimit = r[Roles.dailyChatCostLimit],
+                dailyChatCostLimit = r[Roles.dailyChatCostLimit], dailyTotalCostLimit = r[Roles.dailyTotalCostLimit],
+                system = r[Roles.system],
             )
         }
     }
@@ -132,8 +139,9 @@ object RoleRepo {
         return RoleDto(
             id = n.id, name = n.name, permissions = n.permissions, description = n.description, rank = n.rank,
             parents = n.parents, allGroups = n.allGroups, groups = n.groups,
-            limits = RoleLimitsDto(n.dailyCostLimit, n.dailyRoutingCostLimit, n.dailyChatCostLimit),
+            limits = RoleLimitsDto(n.dailyCostLimit, n.dailyRoutingCostLimit, n.dailyChatCostLimit, n.dailyTotalCostLimit),
             userCount = users,
+            system = n.system,
             effective = RoleEffectiveDto(
                 permissions = eff.permissions.map { (p, from) -> InheritedPermissionDto(p.name, from) },
                 groups = eff.groups.map { (g, from) -> InheritedGroupDto(g, from) },
@@ -171,8 +179,16 @@ object RoleRepo {
     /** False when the role does not exist. Throws [RoleCycleException] / [IllegalArgumentException] on bad input. */
     fun update(id: Int, input: RoleInput): Boolean {
         val ok = transaction {
-            if (Roles.selectAll().where { Roles.id eq id }.empty()) return@transaction false
+            val current = Roles.selectAll().where { Roles.id eq id }.firstOrNull() ?: return@transaction false
             val name = input.name?.trim()
+            if (current[Roles.system]) {
+                // Without these two, "can't be deleted" is one rename or one unticked box away from
+                // a database with no administrator role at all.
+                if (name != null && name != current[Roles.name]) throw SystemRoleException("System role — can't be renamed")
+                if (input.permissions != null && Permission.ADMIN.name !in input.permissions) {
+                    throw SystemRoleException("System role — can't lose the ADMIN permission")
+                }
+            }
             if (name != null) {
                 require(name.isNotEmpty()) { "name required" }
                 require(Roles.selectAll().where { (Roles.name eq name) and (Roles.id neq id) }.empty()) { "role name already exists" }
@@ -199,12 +215,13 @@ object RoleRepo {
     fun setPermissions(roleId: Int, permissions: List<String>) { update(roleId, RoleInput(permissions = permissions)) }
 
     private fun writeLimits(it: org.jetbrains.exposed.sql.statements.UpdateBuilder<*>, l: RoleLimitsDto) {
-        listOf(l.dailyCostLimit, l.dailyRoutingCostLimit, l.dailyChatCostLimit).forEach { v ->
+        listOf(l.dailyCostLimit, l.dailyRoutingCostLimit, l.dailyChatCostLimit, l.dailyTotalCostLimit).forEach { v ->
             require(v == null || (v.isFinite() && v >= 0)) { "limits must be non-negative" }
         }
         it[Roles.dailyCostLimit] = l.dailyCostLimit
         it[Roles.dailyRoutingCostLimit] = l.dailyRoutingCostLimit
         it[Roles.dailyChatCostLimit] = l.dailyChatCostLimit
+        it[Roles.dailyTotalCostLimit] = l.dailyTotalCostLimit
     }
 
     private fun writePermissions(roleId: Int, permissions: List<String>) {
@@ -243,8 +260,12 @@ object RoleRepo {
         }
     }
 
+    /** Throws [SystemRoleException] for the system role. */
     fun delete(roleId: Int): Boolean {
         val ok = transaction {
+            if (Roles.selectAll().where { (Roles.id eq roleId) and (Roles.system eq true) }.any()) {
+                throw SystemRoleException("System role — can't be deleted")
+            }
             UserRoles.deleteWhere { UserRoles.roleId eq roleId }
             RolePermissions.deleteWhere { RolePermissions.roleId eq roleId }
             RoleGroupAccess.deleteWhere { RoleGroupAccess.roleId eq roleId }

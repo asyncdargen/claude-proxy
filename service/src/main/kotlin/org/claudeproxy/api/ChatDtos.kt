@@ -131,6 +131,9 @@ data class ChatSettingsDto(
     // per-day chat spend limit (read-only here; admins set it on the Users page)
     val dailyChatCostLimit: Double? = null,
     val todayChatCost: Double = 0.0,
+    // the limit over proxy + routing + chat combined, which a chat turn has to pass as well
+    val dailyTotalCostLimit: Double? = null,
+    val todayTotalCost: Double = 0.0,
 )
 
 @Serializable

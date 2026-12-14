@@ -323,7 +323,7 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   are sliced on the same (viewer's) day. Missing/unparseable `tz` falls back to UTC — the
   pre-existing behaviour. **Exception, load-bearing:** the per-user **daily USD limits stay on UTC
   days** (`UserRepo.startOfUtcDay`, enforced in `DatapathService`/`ProxyRoutes`), so everything
-  read *against a limit* keeps the UTC basis — `MyStatsPayload.proxyTodayCost`/`routingTodayCost`/`chatTodayCost`,
+  read *against a limit* keeps the UTC basis — `MyStatsPayload.proxyTodayCost`/`routingTodayCost`/`chatTodayCost`/`totalTodayCost`,
   `UserOverviewRow.todayProxyCost`/`todayRoutingCost`, and the Users-list "Spent today" column.
   Those are labelled UTC in the UI (the limit card spells out its own 00:00 UTC countdown);
   `UsageRepo.overviewByUser` takes both day starts for exactly this reason. Guarded by
@@ -471,7 +471,7 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
 - **Role system** (`access/`, `repo/RoleRepo`, `api/RoleRoutes.kt`). A role has a name, description,
   **rank**, own permissions, **parent roles** (`role_parents`, several allowed; a cycle or
   self-inheritance is a 400, checked against the DB on write), **pools** (`roles.all_groups` and/or
-  `role_group_access`) and three optional daily USD limits (`roles.daily_{,routing_,chat_}cost_limit`).
+  `role_group_access`) and four optional daily USD limits (`roles.daily_{,routing_,chat_,total_}cost_limit`).
   A user holds any number of roles (`user_roles`) plus individual grants on top: `user_permissions`,
   `user_group_access` and the `users.daily_*_cost_limit` columns. Resolution (`AccessRules`, pure;
   mirrored client-side in `frontend/src/roles.ts` for previews only):
@@ -485,6 +485,14 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
     assigned role that has one (ties: name, then id), where a role's value is its own, else its
     nearest ancestor's (breadth first; same distance → higher rank); else unlimited. A higher role
     *without* a value does not make the user unlimited — the next role down that has one applies.
+  - the kinds are `proxy`, `routing`, `chat` and **`total`** — today's (UTC) shared-pool spend over
+    all three sources combined. A request must pass *both* its source's limit and the total
+    (`datapath/DailyLimits.check`, the one decision every datapath and `/gateway/v1/usage` make);
+    over either, only the user's personal accounts remain. The total is
+    `UsageRepo.dailyPoolSpendTotal` = the sum of the three per-source `MemoryCache` counters, not a
+    counter of its own, so it cannot drift from them; personal-account spend is excluded as for the
+    others. The UI lists it first ("Total (all sources)") and shows "Total today" next to each
+    per-source spend card only when one is set.
   Everything — every datapath (`DatapathService`, `ProxyRoutes`, `ChatEngine`, `/gateway/v1/usage`),
   `permissionsOf`/`findAuth` (sessions, view-as) and the `dailyLimitOf` helpers — goes through
   `Access.of(userId)`. The user's own rows are read live on each call (authorization must not lag a
@@ -493,7 +501,13 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   are the **effective** limits (Tokens/Routing pages show them); the overrides alone are
   `individualLimits`. Only an ADMIN may grant ADMIN (role permissions, inheriting from or assigning a
   role that carries it, a direct grant) or edit/delete a role or user that already has it — otherwise
-  `USERS_MANAGE` would be ADMIN with one click. Built-in ranks: admin 100, manager 50, viewer 20,
+  `USERS_MANAGE` would be ADMIN with one click. The **system role** (`roles.system_role`, set on the
+  seeded admin role; `migrated:system_role` flags the role named "admin" once on older databases)
+  can't be deleted, renamed or lose ADMIN (400, `SystemRoleException`) — otherwise the database could
+  end up with no administrator role. The built-in roles are **seeded once** (`seeded:builtin_roles`,
+  only on a database with no roles at all): a built-in role an admin deletes stays deleted across
+  restarts; `seedAdmin` falls back to recreating the admin role only if a user-less database has
+  none. Built-in ranks: admin 100, manager 50, viewer 20,
   user 10 (`migrated:role_ranks` backfills them once on older databases; roles carry no pools or
   limits after the upgrade, so effective access is unchanged). `GET /api/users/{id}/access` explains
   every permission, group and limit with its source ("individual", "manager", "base via manager"; limits use source user|role|none).

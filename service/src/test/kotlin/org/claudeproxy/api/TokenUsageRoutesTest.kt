@@ -212,6 +212,19 @@ class TokenUsageRoutesTest {
         assertEquals(1,body["available_accounts"]!!.jsonPrimitive.int)
         assertEquals("personal",body["accounts"]!!.jsonArray[0].jsonObject["scope"]!!.jsonPrimitive.content)
     }
+    @Test fun `the total cap over all sources exhausts the snapshot while the source cap has room`() = testApplication {
+        application { mount() }
+        val billed = org.claudeproxy.repo.BilledUsage(input = 1_000_000)
+        val cost = org.claudeproxy.repo.ModelPriceRepo.costOf("claude-sonnet-4-6", billed)
+        org.claudeproxy.repo.UsageRepo.record(shared, user, billed, 200, "claude-sonnet-4-6", "chat")
+        UserRepo.update(user, null, null, null, null, cost * 10, false, dailyTotalCostLimit = cost)
+        val daily = Json.parseToJsonElement(client.get("/gateway/v1/usage") { header("Authorization","Bearer $token") }
+            .bodyAsText()).jsonObject["daily"]!!.jsonObject
+        assertEquals(0.0, daily["used_usd"]!!.jsonPrimitive.double)
+        assertEquals(cost, daily["total_used_usd"]!!.jsonPrimitive.double, 1e-9)
+        assertEquals(cost, daily["total_limit_usd"]!!.jsonPrimitive.double, 1e-9)
+        assertTrue(daily["exhausted"]!!.jsonPrimitive.boolean)
+    }
     @Test fun `an active loan shows shared quotas without private names and attribution`() = testApplication {
         application { mount() }
         assertEquals(org.claudeproxy.accounts.AccountWriteResult.UPDATED,

@@ -39,6 +39,7 @@ object Access {
                 LimitKind.PROXY to row[Users.dailyCostLimit],
                 LimitKind.ROUTING to row[Users.dailyRoutingCostLimit],
                 LimitKind.CHAT to row[Users.dailyChatCostLimit],
+                LimitKind.TOTAL to row[Users.dailyTotalCostLimit],
             ),
         )
     }

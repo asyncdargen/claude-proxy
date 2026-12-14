@@ -150,6 +150,7 @@ data class UserLimitsDto(
     val dailyCostLimit: Double? = null,
     val dailyRoutingCostLimit: Double? = null,
     val dailyChatCostLimit: Double? = null,
+    val dailyTotalCostLimit: Double? = null,
 )
 
 @Serializable
@@ -172,6 +173,9 @@ data class UserDto(
     // effective per-day spend limit in USD for the built-in chat UI; null = unlimited. Metered separately
     // again, so a chat session can't eat the quota Claude Code runs on (and vice versa).
     val dailyChatCostLimit: Double? = null,
+    // effective per-day spend limit in USD over proxy + routing + chat combined; null = unlimited.
+    // Applies on top of the three above — a request has to pass both its source's limit and this one.
+    val dailyTotalCostLimit: Double? = null,
     // permissions granted to this user directly, on top of their roles
     val extraPermissions: List<String> = emptyList(),
     // groups reachable through roles + allowedGroups (the individual ones); null = every group
@@ -190,6 +194,8 @@ data class UserDto(
     val todayRoutingCost: Double = 0.0,
     // chat spend (source=chat) since the start of the current UTC day
     val todayChatCost: Double = 0.0,
+    // proxy + routing + chat since the start of the current UTC day (what dailyTotalCostLimit meters)
+    val todayTotalCost: Double = 0.0,
     val todayInputTokens: Long = 0,
     val todayOutputTokens: Long = 0,
 )

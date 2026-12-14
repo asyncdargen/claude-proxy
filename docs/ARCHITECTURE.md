@@ -127,6 +127,8 @@ first unless the user flipped the preference, group scope respected), and relays
 to the browser as its own small event protocol (`start`, `delta`, `thinking`, `tool`, `reset`,
 `done`, `error`). Usage lands in `usage_events` with `source="chat"` and meters
 `users.daily_chat_cost_limit`, so chat spend and Claude Code spend never eat each other's quota.
+An optional total limit (`daily_total_cost_limit`, users and roles) caps proxy + routing + chat
+combined on top of the per-source limits.
 
 What lives where:
 

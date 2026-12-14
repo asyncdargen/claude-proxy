@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, fmtTokens, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
-import { ConnectScripts, Copy } from '../ui';
+import { ConnectScripts, Copy, TotalLimitNote } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
@@ -74,6 +74,7 @@ export function Tokens() {
               <div className="bar"><span style={{ width: `${Math.min(100, Math.round((me.todayCost / me.dailyCostLimit) * 100))}%` }} /></div>
             </>
           )}
+          <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
         </div>
       )}
 

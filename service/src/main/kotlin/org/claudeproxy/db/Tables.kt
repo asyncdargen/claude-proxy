@@ -15,6 +15,8 @@ object Users : Table("users") {
     val dailyRoutingCostLimit = double("daily_routing_cost_limit").nullable()
     // optional per-day spend limit in USD for the built-in chat UI. null = unlimited.
     val dailyChatCostLimit = double("daily_chat_cost_limit").nullable()
+    // optional per-day spend limit in USD across proxy + routing + chat combined. null = unlimited.
+    val dailyTotalCostLimit = double("daily_total_cost_limit").nullable()
     // routing preference: true = try the global pool before this user's personal accounts.
     val preferGlobalPool = bool("prefer_global_pool").default(false)
     // optional, admin-set, stored lower-cased. Only used to link a first OIDC login to this
@@ -132,6 +134,11 @@ object Roles : Table("roles") {
     val dailyCostLimit = double("daily_cost_limit").nullable()
     val dailyRoutingCostLimit = double("daily_routing_cost_limit").nullable()
     val dailyChatCostLimit = double("daily_chat_cost_limit").nullable()
+    // caps proxy + routing + chat together; the per-source limits above still apply on their own
+    val dailyTotalCostLimit = double("daily_total_cost_limit").nullable()
+    // the system administrator role: can't be deleted, renamed or lose ADMIN — otherwise the
+    // database can end up with no role that grants ADMIN at all. A flag on the row, not a name check.
+    val system = bool("system_role").default(false)
     override val primaryKey = PrimaryKey(id)
 }
 

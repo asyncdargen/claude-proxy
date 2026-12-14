@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChartMode } from './Chart';
+import { fmtUsd } from './api';
 
 /* ---------------------------------------------------------------- icons
    Small inline SVG set (Lucide-style, currentColor). No icon dependency. */
@@ -581,5 +582,19 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
       <span className="hint pager-pos">{page + 1} / {pages}</span>
       <button type="button" className="ghost sm" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
     </div>
+  );
+}
+
+/**
+ * The all-sources daily limit under a per-source spend card. Shown only when one is set — it caps
+ * proxy + routing + chat together, so a datapath's own limit can still have room while this is spent.
+ */
+export function TotalLimitNote({ used, limit }: { used?: number; limit?: number | null }) {
+  if (limit == null) return null;
+  const spent = used ?? 0;
+  return (
+    <p className="hint" style={{ margin: '8px 0 0' }} data-testid="total-limit">
+      Total today (all sources) <b style={{ color: spent >= limit ? 'var(--bad)' : 'var(--text)' }}>{fmtUsd(spent)}</b> / {fmtUsd(limit)}
+    </p>
   );
 }

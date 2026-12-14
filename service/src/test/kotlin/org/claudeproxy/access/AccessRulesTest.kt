@@ -97,6 +97,26 @@ class AccessRulesTest {
         assertEquals(LimitGrant.NONE, AccessRules.resolve(user(1), g2).limits[LimitKind.PROXY])
     }
 
+    @Test fun `total limit - user beats role rank, which beats lower roles, inherited from parents`() {
+        val g = graph(
+            RoleNode(1, "base", rank = 1, dailyTotalCostLimit = 30.0),
+            RoleNode(2, "senior", rank = 50, parents = listOf(1), dailyCostLimit = 4.0),
+            RoleNode(3, "junior", rank = 10, dailyTotalCostLimit = 5.0),
+            RoleNode(4, "top", rank = 90),
+        )
+        // senior outranks junior and has no own total: its parent's applies
+        assertEquals(LimitGrant(30.0, "role", "base", "senior"), AccessRules.resolve(user(3, 2), g).limits[LimitKind.TOTAL])
+        // a higher role without any value does not make the user unlimited
+        assertEquals(LimitGrant(5.0, "role", "junior", null), AccessRules.resolve(user(4, 3), g).limits[LimitKind.TOTAL])
+        // the user's own value wins over every role
+        assertEquals(LimitGrant(2.0, "user"),
+            AccessRules.resolve(user(3, 2, limits = mapOf(LimitKind.TOTAL to 2.0)), g).limits[LimitKind.TOTAL])
+        // independent of the per-source kinds
+        val a = AccessRules.resolve(user(2), g)
+        assertEquals(4.0, a.limit(LimitKind.PROXY)); assertEquals(30.0, a.limit(LimitKind.TOTAL))
+        assertEquals(LimitGrant.NONE, AccessRules.resolve(user(4), g).limits[LimitKind.TOTAL])
+    }
+
     @Test fun `nearest parent wins, and at equal distance the higher rank`() {
         val g = graph(
             RoleNode(1, "far", rank = 99, dailyCostLimit = 100.0),

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ChatMemoryDto, ChatModelDto, ChatSettingsDto, fmtUntilUtcMidnight, fmtUsd } from '../api';
-import { Icon, Modal, Select, Switch } from '../ui';
+import { Icon, Modal, Select, Switch, TotalLimitNote } from '../ui';
 
 /**
  * What Claude remembers about you. Facts are learned automatically after a turn, but the list is
@@ -145,6 +145,7 @@ export function ChatSettingsModal({ models, onClose, onSaved }: {
                 </div>
               </>
             )}
+            <TotalLimitNote used={s.todayTotalCost} limit={s.dailyTotalCostLimit} />
           </div>
         </>
       )}

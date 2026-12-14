@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
-import { CodeBlock, Copy, Segmented } from '../ui';
+import { CodeBlock, Copy, Segmented, TotalLimitNote } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
 import { TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
@@ -127,6 +127,7 @@ export function RoutingTokens() {
               <div className="bar"><span style={{ width: `${Math.min(100, Math.round((me.todayRoutingCost / me.dailyRoutingCostLimit) * 100))}%` }} /></div>
             </>
           )}
+          <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
         </div>
       )}
 

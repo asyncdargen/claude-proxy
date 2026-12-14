@@ -15,7 +15,6 @@ import org.claudeproxy.datapath.DatapathService
 import org.claudeproxy.model.Permission
 import org.claudeproxy.repo.ProxyTokenRepo
 import org.claudeproxy.repo.SettingsRepo
-import org.claudeproxy.repo.UsageRepo
 import org.claudeproxy.repo.UserRepo
 import org.slf4j.LoggerFactory
 
@@ -99,10 +98,12 @@ class ProxyEngine(
         // Per-user daily spend limit in USD. Personal-account usage is the user's own quota
         // and does not count toward this shared-pool limit. When the shared limit is reached
         // the user may still route through their own personal accounts (their own quota).
-        val costLimit = access.limit(org.claudeproxy.access.LimitKind.PROXY)
-        // Only proxy-datapath spend counts toward the proxy daily limit; routing has its own limit.
-        val usedCost = if (costLimit != null) UsageRepo.userTotals(userId, UserRepo.startOfUtcDay(), globalOnly = true, source = "proxy").cost else 0.0
-        val overLimit = costLimit != null && usedCost >= costLimit
+        // Only proxy-datapath spend counts toward the proxy daily limit (routing and chat have
+        // their own); the total limit counts all three, and both have to have room.
+        val daily = org.claudeproxy.datapath.DailyLimits.check(access, userId, "proxy")
+        val costLimit = daily.limit
+        val usedCost = daily.used
+        val overLimit = daily.over
 
         // Try accounts in order; every account except the last may retry to the next one.
         // The last account's real upstream response (incl. 429/5xx + retry-after) is passed
@@ -114,7 +115,7 @@ class ProxyEngine(
                 call.response.headers.append("x-claude-proxy-daily-used-usd", usedCost.toString())
                 call.respond(
                     HttpStatusCode.TooManyRequests,
-                    ProxyError(ProxyErrorBody("rate_limit_error", "Daily spend limit reached ($%.4f/$%.4f); resets at 00:00 UTC. Add a personal account to keep working.".format(usedCost, costLimit ?: 0.0))),
+                    ProxyError(ProxyErrorBody("rate_limit_error", "Daily ${if (daily.isTotal) "total (all sources) " else ""}spend limit reached ($%.4f/$%.4f); resets at 00:00 UTC. Add a personal account to keep working.".format(usedCost, costLimit ?: 0.0))),
                 )
             } else {
                 respondNoAccount(call, userId, allowedGroups, allowGlobal)

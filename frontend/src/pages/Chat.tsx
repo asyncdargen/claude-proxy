@@ -443,7 +443,9 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
           attachments={attachments} onAttachments={setAttachments}
           models={models} model={model} onModel={changeModel}
           hint={settings?.dailyChatCostLimit != null && settings.todayChatCost >= settings.dailyChatCostLimit
-            ? 'Daily chat limit reached' : undefined}
+            ? 'Daily chat limit reached'
+            : settings?.dailyTotalCostLimit != null && (settings.todayTotalCost ?? 0) >= settings.dailyTotalCostLimit
+              ? 'Daily total spend limit reached' : undefined}
         />
       </div>
 

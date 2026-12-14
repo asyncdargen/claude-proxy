@@ -102,6 +102,9 @@ object UserRepo {
     /** Effective per-day chat-UI spend limit in USD; null = unlimited. */
     fun dailyChatLimitOf(userId: Int): Double? = Access.of(userId)?.limit(LimitKind.CHAT)
 
+    /** Effective per-day spend limit in USD over all three datapaths combined; null = unlimited. */
+    fun dailyTotalLimitOf(userId: Int): Double? = Access.of(userId)?.limit(LimitKind.TOTAL)
+
     /** Routing preference: true = try the global pool before the user's own personal accounts. */
     fun preferGlobalPoolOf(userId: Int): Boolean = transaction {
         Users.selectAll().where { Users.id eq userId }.firstOrNull()?.get(Users.preferGlobalPool) ?: false
@@ -159,10 +162,12 @@ object UserRepo {
             dailyCostLimit = access.limit(LimitKind.PROXY),
             dailyRoutingCostLimit = access.limit(LimitKind.ROUTING),
             dailyChatCostLimit = access.limit(LimitKind.CHAT),
+            dailyTotalCostLimit = access.limit(LimitKind.TOTAL),
             extraPermissions = extraPermissionsOf(uid).map { it.name },
             effectiveGroups = access.allowedGroups?.toList(),
             individualLimits = org.claudeproxy.model.UserLimitsDto(
                 row[Users.dailyCostLimit], row[Users.dailyRoutingCostLimit], row[Users.dailyChatCostLimit],
+                row[Users.dailyTotalCostLimit],
             ),
             preferGlobalPool = row[Users.preferGlobalPool],
             email = row[Users.email],
@@ -170,6 +175,7 @@ object UserRepo {
             todayCost = today.cost,
             todayRoutingCost = todayRouting.cost,
             todayChatCost = todayChat.cost,
+            todayTotalCost = today.cost + todayRouting.cost + todayChat.cost,
             todayInputTokens = today.input,
             todayOutputTokens = today.output,
         )
@@ -234,6 +240,7 @@ object UserRepo {
         username: String, password: String, roleNames: List<String>, groupIds: List<Int>,
         dailyCostLimit: Double?, dailyRoutingCostLimit: Double? = null, dailyChatCostLimit: Double? = null,
         email: String? = null, extraPermissions: List<String> = emptyList(),
+        dailyTotalCostLimit: Double? = null,
     ): Int = emailRace(email) { transaction {
         checkEmailFree(email, null)
         val uid = Users.insert {
@@ -244,6 +251,7 @@ object UserRepo {
             it[Users.dailyCostLimit] = dailyCostLimit
             it[Users.dailyRoutingCostLimit] = dailyRoutingCostLimit
             it[Users.dailyChatCostLimit] = dailyChatCostLimit
+            it[Users.dailyTotalCostLimit] = dailyTotalCostLimit
             it[createdAt] = Instant.now()
         }[Users.id]
         setRoles(uid, roleNames)
@@ -270,13 +278,14 @@ object UserRepo {
         dailyChatCostLimit: Double? = null, clearChatLimit: Boolean = false,
         email: String? = null, clearEmail: Boolean = false,
         extraPermissions: List<String>? = null,
+        dailyTotalCostLimit: Double? = null, clearTotalLimit: Boolean = false,
     ) {
         emailRace(email.takeUnless { clearEmail }) { transaction {
             if (!clearEmail) checkEmailFree(email, userId)
             // Exposed refuses an UPDATE with no columns (a roles-only edit, say)
             val touchesRow = clearEmail || email != null || password != null || enabled != null ||
                 clearDailyLimit || dailyCostLimit != null || clearRoutingLimit || dailyRoutingCostLimit != null ||
-                clearChatLimit || dailyChatCostLimit != null
+                clearChatLimit || dailyChatCostLimit != null || clearTotalLimit || dailyTotalCostLimit != null
             if (touchesRow) Users.update({ Users.id eq userId }) {
                 if (clearEmail) it[Users.email] = null else if (email != null) it[Users.email] = email
                 if (password != null) it[passwordHash] = Passwords.hash(password)
@@ -285,6 +294,7 @@ object UserRepo {
                 if (clearDailyLimit) it[Users.dailyCostLimit] = null else if (dailyCostLimit != null) it[Users.dailyCostLimit] = dailyCostLimit
                 if (clearRoutingLimit) it[Users.dailyRoutingCostLimit] = null else if (dailyRoutingCostLimit != null) it[Users.dailyRoutingCostLimit] = dailyRoutingCostLimit
                 if (clearChatLimit) it[Users.dailyChatCostLimit] = null else if (dailyChatCostLimit != null) it[Users.dailyChatCostLimit] = dailyChatCostLimit
+                if (clearTotalLimit) it[Users.dailyTotalCostLimit] = null else if (dailyTotalCostLimit != null) it[Users.dailyTotalCostLimit] = dailyTotalCostLimit
             }
             if (enabled == false) AccountRepo.revokeShares(userId)
             if (roleNames != null) setRoles(userId, roleNames)

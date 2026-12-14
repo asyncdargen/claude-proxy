@@ -52,6 +52,7 @@ object Db {
             SchemaUtils.createMissingTablesAndColumns(*ALL_TABLES)
             UsageRollupState.install(this)
             seedRoles()
+            migrateSystemRole()
             migrateGlobalPoolPermission()
             migrateChatPermission()
             migrateWindowAttributionPermission()
@@ -66,34 +67,63 @@ object Db {
     }
 
     /**
-     * Default roles bundling permissions. Permissions are written ONLY when the role itself is
-     * being created (first boot / a new built-in role appearing) — an existing role's permission
-     * set belongs to the admin, and re-seeding it on every start silently resurrected
-     * permissions the admin had removed (every redeploy restarts the service).
+     * The built-in roles, created once — on a database with no roles at all — and never again: a
+     * built-in role the admin deletes stays deleted (every redeploy restarts the service, and
+     * re-inserting missing ones on each start brought "viewer" back after every deploy). An
+     * existing database that predates the marker gets only the marker. The admin role is flagged
+     * [Roles.system] here; older databases get the flag from [migrateSystemRole].
      */
     private fun seedRoles() {
-        val defaults = mapOf(
-            "admin" to Permission.entries.toList(),
-            "manager" to listOf(Permission.ACCOUNTS_MANAGE, Permission.ACCOUNTS_VIEW, Permission.ACCOUNTS_OWN_MANAGE, Permission.ACCOUNTS_ORDER_TOGGLE, Permission.POOL_GLOBAL_USE, Permission.ROUTING_USE, Permission.CHAT_USE, Permission.STATS_VIEW, Permission.STATS_VIEW_OWN, Permission.PROXY_USE),
-            "viewer" to listOf(Permission.ACCOUNTS_VIEW, Permission.STATS_VIEW, Permission.STATS_VIEW_OWN),
-            "user" to listOf(Permission.PROXY_USE, Permission.STATS_VIEW_OWN, Permission.ACCOUNTS_OWN_MANAGE, Permission.ACCOUNTS_ORDER_TOGGLE, Permission.POOL_GLOBAL_USE, Permission.ROUTING_USE, Permission.CHAT_USE),
-        )
-        defaults.forEach { (roleName, defaultsForRole) ->
-            val perms = (defaultsForRole + Permission.STATS_VIEW_WINDOW_ATTRIBUTION).distinct()
-            val exists = Roles.select(Roles.id).where { Roles.name eq roleName }.any()
-            if (exists) return@forEach
-            val roleId = Roles.insert {
-                it[name] = roleName
-                it[rank] = BUILTIN_ROLE_RANKS[roleName] ?: 0
-                it[description] = BUILTIN_ROLE_DESCRIPTIONS[roleName].orEmpty()
-            }[Roles.id]
-            perms.forEach { p ->
-                RolePermissions.insertIgnore {
-                    it[RolePermissions.roleId] = roleId
-                    it[permission] = p.name
-                }
+        val markerKey = "seeded:builtin_roles"
+        if (marked(markerKey)) return
+        if (Roles.selectAll().limit(1).none()) {
+            val defaults = mapOf(
+                "admin" to Permission.entries.toList(),
+                "manager" to listOf(Permission.ACCOUNTS_MANAGE, Permission.ACCOUNTS_VIEW, Permission.ACCOUNTS_OWN_MANAGE, Permission.ACCOUNTS_ORDER_TOGGLE, Permission.POOL_GLOBAL_USE, Permission.ROUTING_USE, Permission.CHAT_USE, Permission.STATS_VIEW, Permission.STATS_VIEW_OWN, Permission.PROXY_USE),
+                "viewer" to listOf(Permission.ACCOUNTS_VIEW, Permission.STATS_VIEW, Permission.STATS_VIEW_OWN),
+                "user" to listOf(Permission.PROXY_USE, Permission.STATS_VIEW_OWN, Permission.ACCOUNTS_OWN_MANAGE, Permission.ACCOUNTS_ORDER_TOGGLE, Permission.POOL_GLOBAL_USE, Permission.ROUTING_USE, Permission.CHAT_USE),
+            )
+            defaults.forEach { (roleName, perms) -> insertBuiltinRole(roleName, perms) }
+        }
+        mark(markerKey)
+    }
+
+    private fun insertBuiltinRole(roleName: String, defaults: List<Permission>): Int {
+        val roleId = Roles.insert {
+            it[name] = roleName
+            it[rank] = BUILTIN_ROLE_RANKS[roleName] ?: 0
+            it[description] = BUILTIN_ROLE_DESCRIPTIONS[roleName].orEmpty()
+            it[system] = roleName == "admin"
+        }[Roles.id]
+        (defaults + Permission.STATS_VIEW_WINDOW_ATTRIBUTION).distinct().forEach { p ->
+            RolePermissions.insertIgnore {
+                it[RolePermissions.roleId] = roleId
+                it[permission] = p.name
             }
         }
+        return roleId
+    }
+
+    private fun marked(key: String): Boolean = Settings.selectAll().where { Settings.key eq key }.any()
+
+    private fun mark(key: String) {
+        Settings.insert {
+            it[Settings.key] = key
+            it[value] = Instant.now().toString()
+        }
+    }
+
+    /**
+     * One-time [Roles.system] backfill for databases that predate the flag: the role named "admin"
+     * becomes the protected one. Done once, so a later rename of that role keeps its protection.
+     */
+    private fun migrateSystemRole() {
+        val markerKey = "migrated:system_role"
+        if (marked(markerKey)) return
+        if (Roles.selectAll().where { Roles.system eq true }.none()) {
+            Roles.update({ Roles.name eq "admin" }) { it[system] = true }
+        }
+        mark(markerKey)
     }
 
     private val BUILTIN_ROLE_RANKS = mapOf("admin" to 100, "manager" to 50, "viewer" to 20, "user" to 10)
@@ -221,7 +251,11 @@ object Db {
             it[enabled] = true
             it[createdAt] = Instant.now()
         }[Users.id]
-        val adminRoleId = Roles.select(Roles.id).where { Roles.name eq "admin" }.first()[Roles.id]
+        // The system role, normally; a database that has roles but no users and no admin role (all
+        // deleted by hand) gets one back, since the bootstrap user must be able to administer.
+        val adminRoleId = Roles.select(Roles.id).where { Roles.system eq true }.firstOrNull()?.get(Roles.id)
+            ?: Roles.select(Roles.id).where { Roles.name eq "admin" }.firstOrNull()?.get(Roles.id)
+            ?: insertBuiltinRole("admin", Permission.entries.toList())
         UserRoles.insert {
             it[userId] = uid
             it[roleId] = adminRoleId

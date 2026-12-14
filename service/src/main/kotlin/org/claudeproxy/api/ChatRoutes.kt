@@ -320,6 +320,8 @@ private fun settingsPayload(userId: Int, datapath: DatapathService): ChatSetting
     ChatMemoryRepo.settings(userId).copy(
         dailyChatCostLimit = UserRepo.dailyChatLimitOf(userId),
         todayChatCost = datapath.cachedDailySpend(userId, "chat"),
+        dailyTotalCostLimit = UserRepo.dailyTotalLimitOf(userId),
+        todayTotalCost = org.claudeproxy.repo.UsageRepo.dailyPoolSpendTotal(userId),
     )
 
 /**

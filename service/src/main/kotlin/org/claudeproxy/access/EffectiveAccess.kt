@@ -3,9 +3,21 @@ package org.claudeproxy.access
 import kotlinx.serialization.Serializable
 import org.claudeproxy.model.Permission
 
-/** The three metered datapaths, each with its own per-user daily USD limit. */
+/**
+ * The per-user daily USD limits: one per metered datapath, plus [TOTAL] over all three combined.
+ * The total does not replace the per-source ones — a request must pass both.
+ */
 enum class LimitKind(val key: String) {
-    PROXY("proxy"), ROUTING("routing"), CHAT("chat");
+    PROXY("proxy"), ROUTING("routing"), CHAT("chat"), TOTAL("total");
+
+    companion object {
+        /** The per-source limit metering a datapath tag ("proxy" | "routing" | "chat"). */
+        fun forSource(source: String): LimitKind = when (source) {
+            "routing" -> ROUTING
+            "chat" -> CHAT
+            else -> PROXY
+        }
+    }
 }
 
 /**
@@ -25,11 +37,14 @@ data class RoleNode(
     val dailyCostLimit: Double? = null,
     val dailyRoutingCostLimit: Double? = null,
     val dailyChatCostLimit: Double? = null,
+    val dailyTotalCostLimit: Double? = null,
+    val system: Boolean = false,
 ) {
     fun limit(kind: LimitKind): Double? = when (kind) {
         LimitKind.PROXY -> dailyCostLimit
         LimitKind.ROUTING -> dailyRoutingCostLimit
         LimitKind.CHAT -> dailyChatCostLimit
+        LimitKind.TOTAL -> dailyTotalCostLimit
     }
 }
 

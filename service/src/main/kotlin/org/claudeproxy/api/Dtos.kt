@@ -97,6 +97,8 @@ data class CreateUserRequest(
     val email: String? = null,
     // permissions granted directly, on top of the roles
     val extraPermissions: List<String> = emptyList(),
+    // proxy + routing + chat combined
+    val dailyTotalCostLimit: Double? = null,
 )
 
 @Serializable
@@ -111,6 +113,8 @@ data class UpdateUserRequest(
     val clearRoutingLimit: Boolean = false,
     val dailyChatCostLimit: Double? = null,
     val clearChatLimit: Boolean = false,
+    val dailyTotalCostLimit: Double? = null,
+    val clearTotalLimit: Boolean = false,
     val email: String? = null,
     val clearEmail: Boolean = false,
     // null = unchanged; a list replaces the user's direct grants
@@ -202,6 +206,8 @@ data class MyStatsPayload(
     val routingTodayCost: Double = 0.0,         // spend counted against dailyRoutingCostLimit today
     val dailyChatCostLimit: Double? = null,
     val chatTodayCost: Double = 0.0,            // spend counted against dailyChatCostLimit today
+    val dailyTotalCostLimit: Double? = null,
+    val totalTodayCost: Double = 0.0,           // proxy + routing + chat, counted against dailyTotalCostLimit today
     // this user's requests streaming from Anthropic right now, by datapath
     val activeProxySessions: Int = 0,
     val activeRoutingSessions: Int = 0,

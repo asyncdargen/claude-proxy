@@ -192,15 +192,17 @@ class ChatEngine(
 
         // The chat has its own daily USD limit; like the proxy datapath, hitting it leaves the
         // user's personal accounts (their own quota) usable.
-        val limit = access?.limit(org.claudeproxy.access.LimitKind.CHAT)
-        val used = if (limit != null) datapath.cachedDailySpend(user.id, "chat") else 0.0
-        val overLimit = limit != null && used >= limit
+        // The total limit over all datapaths applies on top.
+        val daily = access?.let { org.claudeproxy.datapath.DailyLimits.check(it, user.id, "chat") }
+        val limit = daily?.limit
+        val used = daily?.used ?: 0.0
+        val overLimit = daily?.over == true
         val order = if (overLimit) pool.selectionOrderOwned(user.id)
         else pool.selectionOrder(user.id, allowedGroups, personalFirst, allowGlobal)
 
         if (order.isEmpty()) {
             val message = if (overLimit)
-                "Daily chat limit reached (%.4f of %.4f USD). It resets at 00:00 UTC.".format(used, limit ?: 0.0)
+                "Daily ${if (daily?.isTotal == true) "total spend" else "chat"} limit reached (%.4f of %.4f USD). It resets at 00:00 UTC.".format(used, limit ?: 0.0)
             else "No upstream account is available right now — every account is rate-limited or disabled."
             finish(out, plan, "", null, plan.model, TurnUsage(), message)
             return
@@ -502,8 +504,7 @@ class ChatEngine(
         // Same daily chat limit as a turn: compaction (`/continue`) is a full model call over the
         // transcript, and the chores are billed as chat too. Over the limit only the user's own
         // accounts remain — none means no call at all.
-        val limit = access?.limit(org.claudeproxy.access.LimitKind.CHAT)
-        val overLimit = limit != null && datapath.cachedDailySpend(user.id, "chat") >= limit
+        val overLimit = access?.let { org.claudeproxy.datapath.DailyLimits.check(it, user.id, "chat").over } == true
         val order = if (overLimit) pool.selectionOrderOwned(user.id)
         else pool.selectionOrder(user.id, allowedGroups, !UserRepo.preferGlobalPoolOf(user.id), allowGlobal)
         val bytes = body.toString().toByteArray()
