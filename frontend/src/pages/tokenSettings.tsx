@@ -78,7 +78,7 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
   return (
     <Modal title={`Token · ${token.name}`} onClose={onClose} width={560}>
       {err && <div className="err" role="alert">{err}</div>}
-      <Wizard steps={steps} initialMode="all" finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
+      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
     </Modal>
   );
 }

@@ -34,6 +34,7 @@ function stubFetch() {
 it('shows source badges and saves only changed settings', async () => {
   const calls = stubFetch();
   render(<Settings />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure all at once' }));
   const field = (await screen.findByText('ENABLE_MODELS_REFRESH')).closest('.rs-field') as HTMLElement;
   expect(field.querySelector('.badge')!.textContent).toBe('default');
   expect(screen.getByText('override')).toBeTruthy();
@@ -46,15 +47,16 @@ it('shows source badges and saves only changed settings', async () => {
   expect(puts).toEqual([{ method: 'PUT', url: '/api/settings/runtime/ENABLE_MODELS_REFRESH', body: { value: false } }]);
 });
 
-it('resets an override and walks the sections step by step', async () => {
+it('resets an override and walks the sections in the wizard', async () => {
   const calls = stubFetch();
   render(<Settings />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure all at once' }));
   const hours = (await screen.findByText('MODELS_REFRESH_HOURS')).closest('.rs-field') as HTMLElement;
   fireEvent.click(hours.querySelector('button')!);
   await vi.waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
   await vi.waitFor(() => expect(hours.querySelector('.badge')!.textContent).toBe('default'));
 
-  fireEvent.click(screen.getByRole('button', { name: 'Step by step' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Wizard' }));
   expect(screen.getByText('ENABLE_LIMIT_PROBE')).toBeTruthy();
   expect(screen.queryByText('ENABLE_MODELS_REFRESH')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Next' }));

@@ -6,7 +6,6 @@ import { SkeletonLine } from './Skeleton';
 import { Login } from './pages/Login';
 import { PageSkeleton } from './Skeleton';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
-import { SidebarClock } from './SidebarClock';
 import { LiveIndicator } from './LiveIndicator';
 import { isRealAdmin, stopViewAs, ViewAsBanner, ViewAsModal } from './ViewAs';
 
@@ -195,11 +194,8 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
           )}
           <div className="userbox">
             {user.impersonating ? <>Viewing as <b>{user.username}</b></> : <>Signed in as <b>{user.username}</b></>}
-            <br />
-            <span>{user.roles.join(', ') || 'no roles'}</span>
+            <LiveIndicator />
           </div>
-          <SidebarClock />
-          <LiveIndicator />
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Profile">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>

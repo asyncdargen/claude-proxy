@@ -391,8 +391,8 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   `useLiveRefresh` (live chart ranges) is that hook on `usage`. `api.ts` `req()` sends every plain
   GET without an `AbortSignal` over the open socket via `registerSocketGet` (live.ts registers
   itself; api.ts never imports live.ts at runtime), mirroring the server's `allowedPath`
-  client-side; `httpGet` is the raw fetch the socket falls back to. The sidebar's `LiveIndicator`
-  shows Live / Polling / Idle. Tests run without a WebSocket (`tests/setup.ts`), so pages poll the
+  client-side; `httpGet` is the raw fetch the socket falls back to. The sidebar's `LiveIndicator` is a
+  dot after the signed-in name — green pulsing (pushed), red (polling), grey (connecting/idle), words in its tooltip. Tests run without a WebSocket (`tests/setup.ts`), so pages poll the
   mocked fetch.
 - **Built-in chat** (`chat/`, `/api/chat/…`, SPA `/chat`): a full chat client — stored
   conversations with search, attachments (images/PDF native, text inlined), streaming, per-user

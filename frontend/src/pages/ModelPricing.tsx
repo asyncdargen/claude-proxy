@@ -254,7 +254,7 @@ function PriceWizard({ initial, existing, onClose, onSave }: {
   return (
     <Modal title={initial ? `Price · ${initial.pattern}` : 'Add a price'} onClose={onClose} width={600}>
       {err && <div className="err" role="alert">{err}</div>}
-      <Wizard steps={steps} initialMode={initial ? 'all' : 'steps'} busy={busy} onFinish={finish} onCancel={onClose}
+      <Wizard steps={steps} busy={busy} onFinish={finish} onCancel={onClose}
         finishLabel={initial ? ((initial.origin ?? 'override') === 'override' ? 'Save' : 'Save override') : 'Add price'} />
     </Modal>
   );

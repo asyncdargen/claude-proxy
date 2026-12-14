@@ -167,7 +167,7 @@ export function Settings() {
         {rows == null
           ? <div className="rs-list" aria-busy="true">{[0, 1, 2].map((i) => <SkeletonLine key={i} height={64} />)}</div>
           : (
-            <Wizard steps={steps} initialMode="all" busy={busy} onFinish={save}
+            <Wizard steps={steps} togglePlacement="top" busy={busy} onFinish={save}
               finishLabel={dirty.length ? `Save ${dirty.length} change${dirty.length === 1 ? '' : 's'}` : 'Save'} />
           )}
       </div>

@@ -866,7 +866,7 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
 
   return (
     <Modal title={`Edit ${a.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} initialMode="all" finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
+      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
       {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
     </Modal>
   );

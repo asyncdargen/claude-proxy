@@ -1,20 +1,17 @@
 import { LiveState, useLiveState } from './live';
 
-const LABELS: Record<LiveState, { label: string; title: string }> = {
-  open: { label: 'Live', title: 'Connected: updates are pushed as they happen' },
-  connecting: { label: 'Connecting', title: 'Opening the live connection…' },
-  down: { label: 'Polling', title: 'Live connection unavailable: refreshing on a timer instead' },
-  idle: { label: 'Idle', title: 'Nothing on this page updates by itself' },
+const TITLES: Record<LiveState, string> = {
+  open: 'Live: updates are pushed as they happen',
+  connecting: 'Connecting to live updates…',
+  down: 'Live connection unavailable: refreshing on a timer instead',
+  idle: 'Nothing on this page updates by itself',
 };
 
-/** Sidebar dot telling whether the panel's data is pushed over the socket or polled. */
+/**
+ * The live-connection state as a dot after the signed-in name: green (pulsing) when pushed over
+ * the socket, red when it fell back to polling, grey otherwise. The words live in the tooltip.
+ */
 export function LiveIndicator() {
   const state = useLiveState();
-  const { label, title } = LABELS[state];
-  return (
-    <div className={`live-indicator ${state}`} title={title} role="status" aria-label={`Updates: ${label}`}>
-      <span className="live-ind-dot" aria-hidden="true" />
-      <span className="live-ind-label">{label}</span>
-    </div>
-  );
+  return <span className={`live-dot ${state}`} title={TITLES[state]} role="status" aria-label={TITLES[state]} />;
 }

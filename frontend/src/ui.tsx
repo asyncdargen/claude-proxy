@@ -456,9 +456,11 @@ export interface WizardStep {
   skip?: boolean;
 }
 
-export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps' }: {
+export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom' }: {
   steps: WizardStep[]; onFinish: () => void; finishLabel?: string; busy?: boolean; onCancel?: () => void;
   initialMode?: 'steps' | 'all';
+  /** Where the Wizard / all-at-once switch sits: next to Back/Next in dialogs, on top for pages. */
+  togglePlacement?: 'top' | 'bottom';
 }) {
   const live = steps.filter((s) => !s.skip);
   const [mode, setMode] = useState<'steps' | 'all'>(initialMode);
@@ -467,25 +469,31 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
   const cur = live[idx];
   const firstInvalid = live.find((s) => s.invalid);
   const last = idx === live.length - 1;
+  const toggle = (
+    <button type="button" className="ghost sm wizard-toggle" onClick={() => setMode(mode === 'steps' ? 'all' : 'steps')}
+      title={mode === 'steps' ? 'Show every step on one page' : 'Go through the steps one at a time'}>
+      {mode === 'steps' ? 'Configure all at once' : 'Wizard'}
+    </button>
+  );
 
   return (
     <div className="wizard">
-      <div className="wizard-top">
-        {mode === 'steps' ? (
-          <ol className="wizard-steps">
-            {live.map((s, i) => (
-              <li key={s.key} className={i === idx ? 'cur' : i < idx ? 'done' : ''}>
-                <button type="button" className="link" disabled={i > idx && !!live.slice(idx, i).find((x) => x.invalid)} onClick={() => setAt(i)}>
-                  <span className="num">{i < idx ? '✓' : i + 1}</span><span className="lbl">{s.title}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : <span className="hint">All settings</span>}
-        <button type="button" className="ghost sm" onClick={() => setMode(mode === 'steps' ? 'all' : 'steps')}>
-          {mode === 'steps' ? 'Configure all at once' : 'Step by step'}
-        </button>
-      </div>
+      {(mode === 'steps' || togglePlacement === 'top') && (
+        <div className="wizard-top">
+          {mode === 'steps' ? (
+            <ol className="wizard-steps">
+              {live.map((s, i) => (
+                <li key={s.key} className={i === idx ? 'cur' : i < idx ? 'done' : ''}>
+                  <button type="button" className="link" disabled={i > idx && !!live.slice(idx, i).find((x) => x.invalid)} onClick={() => setAt(i)}>
+                    <span className="num">{i < idx ? '✓' : i + 1}</span><span className="lbl">{s.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : <span className="hint">All settings</span>}
+          {togglePlacement === 'top' && toggle}
+        </div>
+      )}
 
       {mode === 'steps' ? (
         <section className="wizard-body" key={cur.key}>
@@ -507,6 +515,7 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
 
       <div className="wizard-foot">
         {onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel</button>}
+        {togglePlacement === 'bottom' && toggle}
         <span className="grow" />
         {mode === 'steps' && idx > 0 && <button type="button" className="ghost" onClick={() => setAt(idx - 1)}>Back</button>}
         {mode === 'steps' && !last
