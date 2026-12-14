@@ -193,6 +193,13 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   token refresh, OAuth login (`Http.clientFor`, an OkHttp client per proxy; SOCKS credentials via
   a process-wide `Authenticator` keyed by proxy host:port). It overrides `ANTHROPIC_PROXY_URL` for
   that account and **never falls back to direct**: a dead proxy fails the attempt (retryable).
+- **Keys to another claude-proxy** (`accounts/UpstreamQuota`): an API key starting `cxp_`/`cxr_`
+  with a base URL is polled at that proxy's `/gateway/v1/usage` (every minute, through the
+  account's own proxy, plus on each key check) — its next-candidate windows, the daily USD cap
+  on the key and every account it reaches (with plan). In memory, read-only, surfaced as
+  `AccountDto.upstream`: the accounts table draws windows + the USD cap for such rows and
+  expands to the sub-accounts; our own `/gateway/v1/usage` relays them as `type: "proxy"`.
+  Every usage entry now carries `plan` (pro/max/ultra) and `type` (subscription/api_key/proxy).
 - **Kotlin rollback datapath parity:** `UpstreamForwarder` honours the account's base URL, auth
   style and proxy, but of the API-key profiles it only strips the incompatible betas — it does
   *not* rewrite the system prompt / metadata / user agent the way `apiprofile` does. Rolling the

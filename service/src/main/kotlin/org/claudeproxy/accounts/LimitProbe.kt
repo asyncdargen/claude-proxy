@@ -150,6 +150,8 @@ class LimitProbe(
             else -> log.warn("Key check for account {} returned {}: {}", account.id, code, upstreamError(body, account))
         }
         log.info("Checked API key of account {} -> status {}", account.id, code)
+        // a key to another claude-proxy: its windows and USD cap are read along with the check
+        if (UpstreamQuota.eligible(account)) UpstreamQuota.refresh(account)
         if (code in 200..499) Outcome.REACHED else Outcome.FAILED
     } catch (e: Exception) {
         log.warn("Key check failed for account {}: {}", account.id, e.message)

@@ -182,3 +182,45 @@ describe('dashboard', () => {
     expect(fetcher.mock.calls.map(([u]) => u)).not.toContain('/api/personal-accounts');
   });
 });
+
+describe('keys to another claude-proxy', () => {
+  const reset = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  const win = (f: number) => ({ usageFraction: f, remaining: null, limitTotal: null, resetAt: reset, status: null, updatedAt: new Date().toISOString() });
+  const relay = acct({
+    id: 9, name: 'friend-proxy', type: 'API_KEY', kind: 'NONE', baseUrl: 'https://other.example.com/gateway',
+    upstream: {
+      fetchedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), source: 'proxy',
+      fiveHour: win(0.42), weekly: win(0.1), availableAccounts: 1, totalAccounts: 2,
+      daily: { usedUsd: 2.5, limitUsd: 10, exhausted: false, resetAt: reset },
+      accounts: [
+        { name: 'big-one', scope: 'shared', available: true, next: true, plan: 'ultra', type: 'subscription', fiveHour: null, weekly: win(0.1) },
+        { name: null, scope: 'shared', available: false, next: false, plan: 'pro', type: 'subscription', fiveHour: win(1), weekly: win(0.9) },
+      ],
+    },
+  });
+
+  it('shows the relayed windows and the USD cap in place of the upstream cell, and expands to sub-accounts', () => {
+    render(<AccountsTable accounts={[relay]} groups={[]} showGroup={false} canManage={false}
+      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+    expect(screen.getByText('42%')).toBeTruthy();
+    expect(screen.getByText('$2.50')).toBeTruthy();
+    expect(screen.getByText('$10.00', { exact: false })).toBeTruthy();
+    expect(screen.queryByText('big-one')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /1\/2 accounts/ }));
+    expect(screen.getByText('big-one')).toBeTruthy();
+    expect(screen.getByText('next')).toBeTruthy();
+    expect(screen.getByText('Ultra')).toBeTruthy();
+    expect(screen.getByText('no 5h limit')).toBeTruthy();
+    expect(screen.getByText('account 2')).toBeTruthy();
+  });
+
+  it('flags a reached USD cap and an unreadable endpoint', () => {
+    const capped = acct({ ...relay, upstream: { ...relay.upstream!, daily: { usedUsd: 10, limitUsd: 10, exhausted: true, resetAt: reset } } });
+    const broken = acct({ ...relay, id: 10, name: 'dead', upstream: { fetchedAt: null, checkedAt: new Date().toISOString(), error: 'upstream has no usage endpoint', availableAccounts: 0, totalAccounts: 0, accounts: [] } });
+    render(<AccountsTable accounts={[capped, broken]} groups={[]} showGroup={false} canManage={false}
+      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+    expect(screen.getByText('$ cap reached')).toBeTruthy();
+    expect(screen.getByText('usage n/a')).toBeTruthy();
+    expect(screen.getAllByText('upstream has no usage endpoint').length).toBeGreaterThan(0);
+  });
+});

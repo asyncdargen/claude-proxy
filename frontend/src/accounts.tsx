@@ -1,8 +1,8 @@
 // Shared account UI: the rich pool table, summary cards, add/edit modals and group
 // management. Used by the Dashboard (global pool), My Accounts (personal) and the
 // admin oversight view on the Users page.
-import { ReactNode, useEffect, useState } from 'react';
-import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, WindowLimitDto } from './api';
+import { Fragment, ReactNode, useEffect, useState } from 'react';
+import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, UpstreamDailyDto, UpstreamQuotaDto, UpstreamSubAccountDto, WindowLimitDto } from './api';
 import { fmtDate, ListSearch, Modal, NumberInput, Pager, Segmented, SortTh, Switch, usePaged, useSort, Wizard, WizardStep } from './ui';
 
 /** The scope-specific API calls a table/modal needs. Bound to the global or personal endpoints. */
@@ -100,13 +100,15 @@ const FRESH_LABEL: Record<Freshness, string> = {
 };
 
 function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
-  if (a.type === 'API_KEY') return null; // no windows: nothing to be fresh about
-  const f = freshnessOf(a.limitsUpdatedAt, now);
-  const exact = a.limitsUpdatedAt ? new Date(a.limitsUpdatedAt).toLocaleString() : 'never';
+  // an API key has no windows of its own, unless it is a key to another claude-proxy
+  if (a.type === 'API_KEY' && !a.upstream) return null;
+  const at = a.type === 'API_KEY' ? a.upstream?.fetchedAt : a.limitsUpdatedAt;
+  const f = freshnessOf(at, now);
+  const exact = at ? new Date(at).toLocaleString() : 'never';
   return (
     <span className="freshness" title={`Limits ${FRESH_LABEL[f]}\nLast reading: ${exact}`}>
       <span className={`fresh-dot ${f}`} aria-label={f} />
-      <span className="hint">{fmtAgo(a.limitsUpdatedAt, now)}</span>
+      <span className="hint">{fmtAgo(at, now)}</span>
     </span>
   );
 }
@@ -126,7 +128,7 @@ function WindowCell({ w, isApi, overage }: { w: WindowLimitDto | null; isApi: bo
   const withCredits = overage?.weeklyWithOverage;
   const showCredits = withCredits != null && frac >= 0.99;
   return (
-    <div className="win">
+    <div className={w.stale ? 'win stale' : 'win'} title={w.stale ? 'Relayed reading is old: the other proxy has not observed this window recently' : undefined}>
       <div className="win-top">
         <span>{hasPct ? fmtPct(frac) : (w.status === 'REJECTED' ? 'limited' : '—')}</span>
         <span>reset <b>{fmtReset(w.resetAt)}</b></span>
@@ -142,8 +144,84 @@ function WindowCell({ w, isApi, overage }: { w: WindowLimitDto | null; isApi: bo
   );
 }
 
+/** A key to another claude-proxy whose quotas have been read at least once. */
+const relaysQuota = (a: AccountDto) => a.type === 'API_KEY' && !!a.upstream?.fetchedAt;
+
+const SUB_PLAN: Record<string, AccountKind> = { pro: 'PRO', max: 'MAX', ultra: 'ULTRA' };
+
+/** The daily USD cap the other proxy puts on this key, next to the windows. */
+function UsdCell({ d }: { d: UpstreamDailyDto }) {
+  const frac = d.limitUsd ? Math.min(1, d.usedUsd / d.limitUsd) : null;
+  const total = d.totalLimitUsd != null ? `\nAll sources: ${fmtUsd(d.totalUsedUsd ?? 0)} / ${fmtUsd(d.totalLimitUsd)}` : '';
+  return (
+    <div className="win usd" title={`Spent today through this key on the other proxy (UTC day)${total}${d.exhausted ? '\nCap reached: only the key owner\'s personal accounts serve there' : ''}`}>
+      <div className="win-top">
+        <span>today <b>{fmtUsd(d.usedUsd)}</b>{d.limitUsd != null ? <> / {fmtUsd(d.limitUsd)}</> : ' · no cap'}</span>
+        {d.limitUsd != null && <span>reset <b>{fmtReset(d.resetAt)}</b></span>}
+      </div>
+      {frac != null && <div className={d.exhausted ? 'bar full' : 'bar'}><span style={{ width: `${Math.round(frac * 100)}%` }} /></div>}
+    </div>
+  );
+}
+
+function subPlanBadge(s: UpstreamSubAccountDto) {
+  if (s.type === 'proxy') return <span className="badge muted" title="A key to yet another claude-proxy">proxy</span>;
+  if (s.type === 'api_key') return <span className="badge muted">API key</span>;
+  const k = s.plan ? SUB_PLAN[s.plan] : undefined;
+  return k ? <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span> : <span className="hint">—</span>;
+}
+
+/** The other proxy's accounts this key can reach, in the order that side would try them. */
+function UpstreamAccounts({ q, now }: { q: UpstreamQuotaDto; now: number }) {
+  return (
+    <div className="upstream-subs">
+      <div className="hint">
+        {q.source === 'routing' ? 'Routing key' : 'Proxy key'} · {q.availableAccounts} of {q.totalAccounts} available · read {fmtAgo(q.fetchedAt, now)}
+        {q.error && <> · <span className="warn-text">{q.error}</span></>}
+      </div>
+      {q.accounts.length === 0
+        ? <div className="hint">The key reaches no account there.</div>
+        : (
+          <table className="sub-table">
+            <thead><tr><th className="num">#</th><th>Account</th><th>5-hour</th><th>Weekly</th><th>State</th></tr></thead>
+            <tbody>
+              {q.accounts.map((s, i) => (
+                <tr key={i} className={s.available ? undefined : 'off'}>
+                  <td className="num">{i + 1}</td>
+                  <td>
+                    <div className="acct-name">
+                      <span className="trunc">{s.name ?? <span className="hint">account {i + 1}</span>}</span>
+                      {s.next && <span className="badge active" title="The account the other proxy would pick next">next</span>}
+                    </div>
+                    <div className="acct-meta">{subPlanBadge(s)}{s.scope === 'personal' && <span className="badge muted">personal</span>}</div>
+                  </td>
+                  <td>{s.plan === 'ultra' && !s.fiveHour
+                    ? <span className="badge muted" title="Ultra has no 5-hour window">no 5h limit</span>
+                    : <WindowCell w={s.fiveHour ?? null} isApi={false} />}</td>
+                  <td><WindowCell w={s.weekly ?? null} isApi={false} /></td>
+                  <td>{s.available ? <span className="badge ok">available</span> : <span className="badge muted">unavailable</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+    </div>
+  );
+}
+
+/** What is wrong on the other proxy's side, if anything. */
+function upstreamBadge(a: AccountDto) {
+  const q = a.upstream;
+  if (!q) return null;
+  if (q.daily?.exhausted) return <span className="badge bad" title="The other proxy's daily USD cap for this key is reached">$ cap reached</span>;
+  if (q.fetchedAt && q.totalAccounts > 0 && q.availableAccounts === 0) return <span className="badge warn" title="No account behind this key has room right now">pool busy</span>;
+  if (q.error) return <span className="badge warn" title={q.error}>usage n/a</span>;
+  return null;
+}
+
 /** Plan badge for subscriptions, request profile for API keys. */
 function planBadge(a: AccountDto) {
+  if (a.upstream) return <span className="badge muted" title="A key to another claude-proxy: its windows and USD cap are read from that proxy's usage endpoint">claude-proxy · {a.upstream.source === 'routing' ? 'routing' : 'gateway'}</span>;
   if (a.type === 'API_KEY') return <span className="badge muted" title="API key / token — billed per token, no subscription windows">API · {MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE']}</span>;
   const k = a.kind ?? 'NONE';
   if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'oauth static' : 'oauth'}</span>;
@@ -156,7 +234,9 @@ function ApiUpstreamCell({ a }: { a: AccountDto }) {
   return (
     <div className="api-upstream">
       <span className="mono">{host ?? 'api.anthropic.com'}</span>
-      <span className="hint">{a.apiAuthStyle === 'BEARER' ? 'bearer token' : 'x-api-key'} · key checked every probe, no windows</span>
+      <span className="hint">{a.upstream
+        ? (a.upstream.error ?? 'reading quotas…')
+        : `${a.apiAuthStyle === 'BEARER' ? 'bearer token' : 'x-api-key'} · key checked every probe, no windows`}</span>
     </div>
   );
 }
@@ -395,6 +475,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
   const groupName = (id: number | null) => groups.find((g) => g.id === id)?.name;
   const [hover, setHover] = useState<HoverState | null>(null);
   const [filters, setFilters] = useState<AccountFilters>(NO_FILTERS);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggleOpen = (id: number) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const now = useNow();
   const filtered = accounts.filter((a) => passesFilters(a, filters, now));
   // the incoming order (by priority) is the table's own; a header click re-sorts on top of it
@@ -403,8 +485,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
     name: (a) => a.name,
     owner: (a) => a.ownerName ?? (a.ownerId != null ? `#${a.ownerId}` : null),
     group: (a) => (a.groupId != null ? groupName(a.groupId) ?? `#${a.groupId}` : null),
-    five: (a) => (a.fiveHourLimited === false ? null : a.fiveHour?.usageFraction),
-    weekly: (a) => a.weekly?.usageFraction,
+    five: (a) => (a.type === 'API_KEY' ? a.upstream?.fiveHour?.usageFraction : a.fiveHourLimited === false ? null : a.fiveHour?.usageFraction),
+    weekly: (a) => (a.type === 'API_KEY' ? a.upstream?.weekly?.usageFraction : a.weekly?.usageFraction),
     total: (a) => a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens,
     status: (a) => a.health,
   });
@@ -445,8 +527,11 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
         <tbody>
           {list.rows.map((a) => {
             const total = a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens;
+            const subs = a.upstream?.fetchedAt ? a.upstream : null;
+            const expanded = !!subs && open.has(a.id);
             return (
-            <tr key={a.id} className={a.enabled ? undefined : 'off'}>
+            <Fragment key={a.id}>
+            <tr className={a.enabled ? undefined : 'off'}>
               <td className="num col-md prio hide-stack">{a.priority}</td>
               <td className="cell-main cell-wrap">
                 {/* The plan rides under the name rather than in its own column: one column less
@@ -459,12 +544,26 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 <div className="acct-meta">
                   {planBadge(a)}
                   {showGroup && a.groupId != null && <span className="grouptag only-lg">{groupName(a.groupId) ?? `#${a.groupId}`}</span>}
+                  {subs && (
+                    <button type="button" className="sm ghost sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
+                      title="Accounts this key reaches on the other proxy">
+                      {expanded ? '▾' : '▸'} {subs.availableAccounts}/{subs.totalAccounts} accounts
+                    </button>
+                  )}
                   {a.proxy && <span className="badge muted mono trunc" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
                 </div>
               </td>
               {showOwner && <td data-label="Owner"><span className="trunc">{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</span></td>}
               {showGroup && <td className={'col-lg' + (a.groupId ? '' : ' hide-stack')} data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
-              {a.type === 'API_KEY'
+              {a.type === 'API_KEY' && relaysQuota(a)
+                ? <>
+                    <td data-label="5-hour"><WindowCell w={a.upstream!.fiveHour ?? null} isApi={false} /></td>
+                    <td data-label="Weekly">
+                      <WindowCell w={a.upstream!.weekly ?? null} isApi={false} />
+                      {a.upstream!.daily && <UsdCell d={a.upstream!.daily} />}
+                    </td>
+                  </>
+                : a.type === 'API_KEY'
                 ? <td colSpan={2} className="cell-wrap cell-full" data-label="Upstream"><ApiUpstreamCell a={a} /></td>
                 : <>
                     <td data-label="5-hour">{a.fiveHourLimited === false
@@ -480,7 +579,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
               </td>
               <td className="cell-wrap" data-label="Status">
                 <div className="badge-row">
-                  {healthBadge(a)}{creditsBadge(a)}{graceBadge(a)}
+                  {healthBadge(a)}{upstreamBadge(a)}{creditsBadge(a)}{graceBadge(a)}
                   {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title={`Lent to the shared pool until ${new Date(a.sharedUntil).toLocaleString()}`}>shared · {fmtDate(a.sharedUntil)}</span>}
                 </div>
                 <FreshnessNote a={a} now={now} />
@@ -499,6 +598,12 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 </td>
               )}
             </tr>
+            {expanded && (
+              <tr className="sub-row">
+                <td colSpan={cols}><UpstreamAccounts q={subs!} now={now} /></td>
+              </tr>
+            )}
+            </Fragment>
           ); })}
           {accounts.length === 0 && <tr><td colSpan={cols} className="empty">{emptyText}</td></tr>}
           {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="empty">No account matches.</td></tr>}

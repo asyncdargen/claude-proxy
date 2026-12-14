@@ -84,6 +84,8 @@ class TokenUsageRoutesTest {
         assertEquals(2,body["accounts"]!!.jsonArray.size)
         assertEquals(0,body["next_account_index"]!!.jsonPrimitive.int)
         assertEquals(42.0,body["rate_limits"]!!.jsonObject["five_hour"]!!.jsonObject["used_percentage"]!!.jsonPrimitive.double)
+        assertEquals("pro",body["accounts"]!!.jsonArray[0].jsonObject["plan"]!!.jsonPrimitive.content)
+        assertEquals("subscription",body["accounts"]!!.jsonArray[0].jsonObject["type"]!!.jsonPrimitive.content)
         for (secret in listOf("alice-private-name","bob-private-name","shared-private-name","forbidden-group","upstream-secret","refresh-secret",token,"authHeaders","deviceId")) assertFalse(text.contains(secret),secret)
         assertEquals(0L,UsageRepo.userTotals(user,UserRepo.startOfUtcDay()).requests)
     }
@@ -134,7 +136,7 @@ class TokenUsageRoutesTest {
         // without the parameter the entries keep their exact keys
         for (plain in listOf(fetch("bogus"), Json.parseToJsonElement(
             client.get("/gateway/v1/usage") { header("Authorization", "Bearer $token") }.bodyAsText()).jsonObject)) {
-            assertEquals(setOf("scope", "available", "rate_limits"), plain["accounts"]!!.jsonArray[1].jsonObject.keys)
+            assertEquals(setOf("scope", "available", "rate_limits", "plan", "type"), plain["accounts"]!!.jsonArray[1].jsonObject.keys)
         }
     }
     @Test fun `full attribution preserves separate service series without publishing token labels`() = testApplication {
@@ -191,6 +193,24 @@ class TokenUsageRoutesTest {
             assertNull(entry["attribution"])
         }
         assertEquals(1, loads)
+    }
+    @Test fun `a key to another claude-proxy relays that pool's windows and reports its type`() = testApplication {
+        application { mount() }
+        val key = AccountRepo.create(name="other-proxy", type=AccountType.API_KEY, groupId=null, priority=1, threshold=0.9,
+            kind=org.claudeproxy.model.AccountKind.NONE, secret=AccountSecret(apiKey="cxp_remote"), createdBy=null, ownerId=user,
+            baseUrl="https://other.example.com/gateway")
+        runBlocking { pool.reload() }
+        val reset = Instant.now().epochSecond + 600
+        UpstreamQuota.put(key, UpstreamQuota.State(UpstreamQuota.Snapshot(rate_limits = UpstreamQuota.Limits(
+            seven_day = UpstreamQuota.Window(77.0, reset, Instant.now().epochSecond))), Instant.now(), Instant.now(), null, 200))
+        try {
+            val accounts = Json.parseToJsonElement(client.get("/gateway/v1/usage") { header("Authorization","Bearer $token") }
+                .bodyAsText()).jsonObject["accounts"]!!.jsonArray.map { it.jsonObject }
+            val relayed = accounts.single { it["type"]!!.jsonPrimitive.content == "proxy" }
+            assertEquals(JsonNull, relayed["plan"])
+            assertEquals(77.0, relayed["rate_limits"]!!.jsonObject["seven_day"]!!.jsonObject["used_percentage"]!!.jsonPrimitive.double)
+            assertFalse(relayed["rate_limits"]!!.jsonObject["seven_day"]!!.jsonObject["stale"]!!.jsonPrimitive.boolean)
+        } finally { UpstreamQuota.clear() }
     }
     @Test fun `routing keys work and disabled users and revoked tokens fail immediately`() = testApplication {
         application { mount() }

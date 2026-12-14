@@ -8,6 +8,8 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import org.claudeproxy.accounts.AccountPool
+import org.claudeproxy.accounts.UpstreamQuota
+import org.claudeproxy.model.AccountKind
 import org.claudeproxy.datapath.DatapathService
 import org.claudeproxy.model.Permission
 import org.claudeproxy.model.WindowKind
@@ -42,6 +44,10 @@ data class TokenAttribution(val five_hour: TokenAttributionWindow?, val seven_da
 @Serializable
 data class TokenAccountLimits(
     val scope: String, val available: Boolean, val rate_limits: TokenRateLimits,
+    // pro | max | ultra; null for API keys and subscriptions whose plan is not set
+    val plan: String? = null,
+    // subscription | api_key | proxy (a key to another claude-proxy, whose windows it relays)
+    val type: String = "subscription",
     // Only with ?attribution=summary|full. Absent otherwise, not null: the default response
     // keeps its exact shape and names no account or user.
     @EncodeDefault(EncodeDefault.Mode.NEVER) val name: String? = null,
@@ -64,6 +70,21 @@ data class TokenUsageSnapshot(
     val daily: TokenDailyLimit,
     val accounts: List<TokenAccountLimits>,
 )
+
+/**
+ * A key to another claude-proxy has no windows here; its limits are that pool's next candidate,
+ * as last read by [UpstreamQuota]. Relayed rather than left empty, so a chain of proxies still
+ * reports what the request will actually run into.
+ */
+internal fun relayedRateLimits(accountId: Int, now: Instant): TokenRateLimits? {
+    val (snap, fetchedAt) = UpstreamQuota.rootLimits(accountId) ?: return null
+    val old = fetchedAt.isBefore(now.minusSeconds(35 * 60))
+    fun relay(w: UpstreamQuota.Window?) = w?.let {
+        TokenUsageWindow(it.used_percentage, it.resets_at, it.updated_at,
+            old || it.stale || (it.resets_at != null && it.resets_at <= now.epochSecond))
+    }
+    return TokenRateLimits(relay(snap.rate_limits?.five_hour), relay(snap.rate_limits?.seven_day))
+}
 
 /** A reset passing never proves a zero reading: retain the last value and mark it stale. */
 internal fun tokenUsageWindow(window: WindowLimit?, now: Instant): TokenUsageWindow? = window?.let {
@@ -171,8 +192,11 @@ fun Route.tokenUsageRoutes(pool: AccountPool, datapath: DatapathService) {
         val attributed = if (detail == null) emptyMap() else TokenAttributionCache.get()?.accounts.orEmpty().associateBy { it.accountId }
         val accounts = scoped.map { a -> TokenAccountLimits(
             scope = if (a.ownerId == user.id) "personal" else "shared", available = a.id in availableIds,
-            rate_limits = TokenRateLimits(tokenUsageWindow(a.limit.window(WindowKind.FIVE_HOUR), now),
-                tokenUsageWindow(a.limit.window(WindowKind.WEEKLY), now)),
+            rate_limits = (if (UpstreamQuota.eligible(a)) relayedRateLimits(a.id, now) else null)
+                ?: TokenRateLimits(tokenUsageWindow(a.limit.window(WindowKind.FIVE_HOUR), now),
+                    tokenUsageWindow(a.limit.window(WindowKind.WEEKLY), now)),
+            plan = a.kind.takeIf { !a.isApiKey && it != AccountKind.NONE }?.name?.lowercase(),
+            type = when { UpstreamQuota.eligible(a) -> "proxy"; a.isApiKey -> "api_key"; else -> "subscription" },
             name = a.name.takeIf { detail != null && (a.ownerId == null || a.ownerId == user.id) },
             // Borrowers see quotas and availability. Private names and attribution stay scoped.
             attribution = attributed[a.id]?.takeIf { a.ownerId == null }?.let { found ->

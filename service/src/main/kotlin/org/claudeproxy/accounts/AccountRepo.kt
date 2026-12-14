@@ -126,6 +126,7 @@ data class AccountRuntime(
             accountUuid = accountUuid,
             createdAt = createdAt,
             limitsUpdatedAt = limitsUpdatedAt?.toString(),
+            upstream = if (isApiKey) UpstreamQuota.dto(id) else null,
         )
     }
 

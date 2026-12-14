@@ -58,9 +58,10 @@ fun main() {
     val probe = LimitProbe(pool, config.upstreamBaseUrl)
     val scheduler = LimitScheduler(pool, probe)
 
-    // Started here rather than in module(): both reach the network, which tests of module() must not.
+    // Started here rather than in module(): they reach the network, which tests of module() must not.
     org.claudeproxy.catalog.ModelCatalog.start(GlobalScope, pool, config.upstreamBaseUrl)
     org.claudeproxy.catalog.PriceSync.start(GlobalScope)
+    org.claudeproxy.accounts.UpstreamQuota.start(GlobalScope, pool)
 
     log.info("Starting claude-proxy on {}:{} (upstream {})", config.bindHost, config.port, config.upstreamBaseUrl)
     if (!config.blockPasswordForLinked) log.warn("OIDC_BLOCK_PASSWORD_FOR_LINKED=false: SSO-linked users may also sign in with a password")

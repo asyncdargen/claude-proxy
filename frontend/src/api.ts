@@ -125,6 +125,42 @@ export interface WindowLimitDto {
   resetAt: string | null;
   status: string | null;
   updatedAt: string | null;
+  // relayed from another claude-proxy and too old to trust
+  stale?: boolean;
+}
+
+/** Another claude-proxy's quotas for the key an API-key account holds (its /gateway/v1/usage). */
+export interface UpstreamQuotaDto {
+  fetchedAt: string | null;
+  checkedAt: string;
+  error?: string | null;
+  source?: string | null;
+  fiveHour?: WindowLimitDto | null;
+  weekly?: WindowLimitDto | null;
+  availableAccounts: number;
+  totalAccounts: number;
+  daily?: UpstreamDailyDto | null;
+  accounts: UpstreamSubAccountDto[];
+}
+
+export interface UpstreamDailyDto {
+  usedUsd: number;
+  limitUsd: number | null;
+  exhausted: boolean;
+  resetAt: string | null;
+  totalUsedUsd?: number | null;
+  totalLimitUsd?: number | null;
+}
+
+export interface UpstreamSubAccountDto {
+  name?: string | null;
+  scope?: string | null;
+  available: boolean;
+  next: boolean;
+  plan?: string | null;
+  type?: string | null;
+  fiveHour?: WindowLimitDto | null;
+  weekly?: WindowLimitDto | null;
 }
 
 /**
@@ -208,6 +244,8 @@ export interface AccountDto {
   limitsUpdatedAt?: string | null;
   // owner's username — only on the admin "all personal accounts" listing
   ownerName?: string | null;
+  // API keys of another claude-proxy: that side's quotas for the key
+  upstream?: UpstreamQuotaDto | null;
 }
 
 /** Every user's personal accounts (admin oversight). */

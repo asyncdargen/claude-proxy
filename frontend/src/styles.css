@@ -1380,3 +1380,17 @@ th.sortable.num .th-sort { justify-content: flex-end; }
   .desk-fields th, .desk-fields td { display: block; width: auto; padding: 2px 0; }
   .desk-fields td { padding-bottom: 8px; }
 }
+
+/* API keys to another claude-proxy: relayed windows, the USD cap, the reachable accounts */
+.win.stale { opacity: .55; }
+.win.usd { margin-top: 6px; }
+.bar.full > span { background: var(--bad); }
+.warn-text { color: var(--warn); }
+.sub-toggle { padding: 1px 6px; font-size: 11px; }
+tr.sub-row > td { background: var(--panel-2, rgba(127, 127, 127, .05)); padding: 8px 12px 12px; }
+.upstream-subs { display: flex; flex-direction: column; gap: 6px; }
+table.sub-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.sub-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 8px; }
+table.sub-table td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+table.sub-table tr.off { opacity: .6; }
+table.sub-table .win { min-width: 110px; }

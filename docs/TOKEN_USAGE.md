@@ -18,9 +18,14 @@ record usage or mark an active session. Responses use `Cache-Control: no-store`.
 - `rate_limits`: selected candidate's windows, or null without a candidate.
 - `available_accounts`: number eligible for selection now.
 - `accounts`: enabled accounts in the caller's personal/shared group scope.
-  Each exposes only `scope`, `available` and `rate_limits`, including unavailable
-  accounts so clients can show exhausted windows. No account IDs, names,
+  Each exposes only `scope`, `available`, `rate_limits`, `plan` and `type`, including
+  unavailable accounts so clients can show exhausted windows. No account IDs, names,
   email addresses, device identifiers or credentials are returned.
+  - `plan`: `pro`, `max` or `ultra`; null for API keys and subscriptions without a set plan.
+  - `type`: `subscription`, `api_key`, or `proxy` — a `cxp_`/`cxr_` key to another
+    claude-proxy. A `proxy` entry's `rate_limits` are that proxy's next-candidate windows as
+    last read from its own usage endpoint (stale once that read is over 35 minutes old), so a
+    chain of proxies reports what a request will actually run into.
 - `daily`: source-specific shared-pool spend (`used_usd`), cap (`limit_usd`,
   null when unlimited), `exhausted`, and next UTC-day `resets_at`, plus the
   spend over all sources (`total_used_usd`) against the total cap
@@ -72,3 +77,16 @@ EOF
 
 Missing/invalid/revoked keys return 401; missing permission returns 403.
 The bundled nginx rejects non-GET methods with 405.
+
+## Keys to another claude-proxy
+
+An API-key account whose key starts with `cxp_`/`cxr_` and whose base URL is set is treated as a
+key to another claude-proxy. The service reads that proxy's `GET <origin>/gateway/v1/usage?attribution=summary`
+(the origin is the base URL with a trailing `/gateway`, `/routing/<name>[/v1]` or `/v1` removed)
+every `UPSTREAM_USAGE_POLL_SECONDS` (default 60, minimum 30, `0` disables) through the account's
+own outbound proxy, and on every key check / "refresh limits". Other keys never trigger the call.
+The result rides on `AccountDto.upstream` (windows, the key's daily USD cap, the reachable
+accounts with plan and availability) and drives the accounts table: windows in the 5-hour/weekly
+columns, the USD cap under the weekly one, the reachable accounts behind a row toggle. It is
+in-memory and read-only — selection is unchanged. A 401/403/404 is retried every 30 minutes,
+not every minute.

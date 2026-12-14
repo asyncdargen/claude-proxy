@@ -216,6 +216,51 @@ data class WindowLimitDto(
     val resetAt: String?,
     val status: String?,
     val updatedAt: String?,
+    // only for readings relayed from another claude-proxy: the observation is too old to trust
+    val stale: Boolean = false,
+)
+
+/**
+ * What another claude-proxy reports for the key an API-key account holds (see
+ * [org.claudeproxy.accounts.UpstreamQuota]): its next-candidate windows, the daily USD cap it
+ * puts on the key, and every account the key can reach there.
+ */
+@Serializable
+data class UpstreamQuotaDto(
+    // last successful read (null = never) and last attempt; error is the last attempt's failure
+    val fetchedAt: String?,
+    val checkedAt: String,
+    val error: String? = null,
+    // proxy | routing — which of the other side's datapaths the key belongs to
+    val source: String? = null,
+    val fiveHour: WindowLimitDto? = null,
+    val weekly: WindowLimitDto? = null,
+    val availableAccounts: Int = 0,
+    val totalAccounts: Int = 0,
+    val daily: UpstreamDailyDto? = null,
+    val accounts: List<UpstreamSubAccountDto> = emptyList(),
+)
+
+@Serializable
+data class UpstreamDailyDto(
+    val usedUsd: Double,
+    val limitUsd: Double?,   // null = no cap for this source
+    val exhausted: Boolean,
+    val resetAt: String?,
+    val totalUsedUsd: Double? = null,
+    val totalLimitUsd: Double? = null,
+)
+
+@Serializable
+data class UpstreamSubAccountDto(
+    val name: String? = null,
+    val scope: String? = null,  // personal | shared, from the key owner's point of view
+    val available: Boolean,
+    val next: Boolean,          // the account the other side would pick next
+    val plan: String? = null,   // pro | max | ultra (null = unknown or no plan)
+    val type: String? = null,   // subscription | api_key | proxy
+    val fiveHour: WindowLimitDto? = null,
+    val weekly: WindowLimitDto? = null,
 )
 
 /** Paid usage credits ("extra usage") on an account — see [OverageState]. */
@@ -290,6 +335,8 @@ data class AccountDto(
     val limitsUpdatedAt: String? = null,
     // owner's username — only filled by the admin "all personal accounts" listing
     val ownerName: String? = null,
+    // API keys of another claude-proxy only: that side's quotas for the key
+    val upstream: UpstreamQuotaDto? = null,
 )
 
 @Serializable
