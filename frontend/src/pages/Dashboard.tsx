@@ -4,6 +4,7 @@ import { AccountEditModal, AccountsTable, AddAccountModal, globalAccountApi, Gro
 import { SkeletonCards, SkeletonTable } from '../Skeleton';
 import { WindowAttributionBlock } from './WindowAttribution';
 import { LimitEvent, UsageEvent as LiveUsageEvent, useLiveRefetch, useLiveTopic } from '../live';
+import { t } from '../i18n';
 
 export function Dashboard({ user }: { user: UserDto }) {
   const [stats, setStats] = useState<PoolStats | null>(null);
@@ -46,23 +47,23 @@ export function Dashboard({ user }: { user: UserDto }) {
     <div className="main-inner">
       <div className="page-head">
         <div>
-          <h1>Dashboard</h1>
-          <p className="sub">Live account pool.</p>
+          <h1>{t('Dashboard')}</h1>
+          <p className="sub">{t('Live account pool.')}</p>
         </div>
         <div className="page-actions">
-          {canManage && <button onClick={() => setAdding(true)}>+ Add account</button>}
-          {canManage && <button className="ghost" onClick={() => setGroupsOpen(true)}>Edit groups</button>}
-          {canViewAccounts && <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? 'Refreshing…' : '↻ Refresh limits'}</button>}
+          {canManage && <button onClick={() => setAdding(true)}>{t('+ Add account')}</button>}
+          {canManage && <button className="ghost" onClick={() => setGroupsOpen(true)}>{t('Edit groups')}</button>}
+          {canViewAccounts && <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? t('Refreshing…') : t('↻ Refresh limits')}</button>}
         </div>
       </div>
 
-      {canViewAccounts && err && <div className="err" role="alert">Account pool: {err}</div>}
+      {canViewAccounts && err && <div className="err" role="alert">{t('Account pool: {error}', { error: err })}</div>}
       {/* the cards are the shared pool only — personal accounts never count toward global figures */}
       {canViewAccounts && (!stats ? (!err && <SkeletonCards n={4} />) : <PoolCards stats={stats} scope="global" />)}
       {has(user, 'STATS_VIEW_WINDOW_ATTRIBUTION') && <WindowAttributionBlock user={user} />}
-      {canViewAccounts && (!stats ? (!err && <><h2>Shared accounts</h2><SkeletonTable rows={5} cols={6} /></>) : (
+      {canViewAccounts && (!stats ? (!err && <><h2>{t('Shared accounts')}</h2><SkeletonTable rows={5} cols={6} /></>) : (
         <>
-          <h2>Shared accounts</h2>
+          <h2>{t('Shared accounts')}</h2>
           <AccountsTable accounts={stats.accounts} activeAccountId={stats.activeAccountId} groups={groups} showGroup canManage={canManage}
             onEdit={setEditing} onToggle={toggle} onRefreshOne={refreshOne} />
         </>
@@ -117,12 +118,12 @@ function UserAccountsSection({ activeAccountId }: { activeAccountId: number | nu
 
   return (
     <>
-      <h2>User accounts</h2>
-      <p className="hint" style={{ marginTop: -6 }}>Personal accounts of every user. Not counted in the pool figures above — lent ones included, they serve shared traffic but stay on their owner’s books.</p>
-      {err && <div className="err" role="alert">User accounts: {err}</div>}
+      <h2>{t('User accounts')}</h2>
+      <p className="hint" style={{ marginTop: -6 }}>{t('Personal accounts of all users. Not counted in the pool figures above, even when lent.')}</p>
+      {err && <div className="err" role="alert">{t('User accounts: {error}', { error: err })}</div>}
       {!accounts ? (!err && <SkeletonTable rows={3} cols={7} />) : (
         <AccountsTable accounts={accounts} activeAccountId={activeAccountId} groups={[]} showGroup={false} showOwner canManage
-          emptyText="No user has a personal account."
+          emptyText={t('No personal accounts.')}
           onEdit={setEditing}
           onToggle={(a, v) => act(() => api.updateUserAccount(owner(a), a.id, { enabled: v }))}
           onRefreshOne={(a) => act(() => api.refreshUserAccount(owner(a), a.id))}

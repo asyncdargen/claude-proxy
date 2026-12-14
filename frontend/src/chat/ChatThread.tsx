@@ -3,6 +3,7 @@ import { ChatAttachmentDto, fmtUsd } from '../api';
 import { Icon } from '../ui';
 import { Markdown } from './Markdown';
 import { useAutoGrow } from './ChatSidebar';
+import { t } from '../i18n';
 
 /** A turn as the thread renders it — stored rows and in-flight ones share this shape. */
 export interface Msg {
@@ -80,7 +81,7 @@ export function ChatThread({
         <div ref={bottom} />
       </div>
       {!stick && (
-        <button className="jump-bottom" onClick={jumpToBottom} aria-label="Jump to latest">
+        <button className="jump-bottom" onClick={jumpToBottom} aria-label={t('Jump to latest')}>
           <Icon name="chevron-down" size={18} />
         </button>
       )}
@@ -89,9 +90,9 @@ export function ChatThread({
 }
 
 const STARTERS = [
-  'Explain a tricky concept in simple terms',
-  'Review this code and find the bugs',
-  'Draft an email I can actually send',
+  'Explain a concept simply',
+  'Find the bugs in this code',
+  'Draft an email',
   'Plan my week around three priorities',
 ];
 
@@ -103,11 +104,11 @@ function EmptyState({ onPick, scrollRef }: {
     <div className="chat-scroll" ref={scrollRef}>
       <div className="chat-empty">
         <div className="halo"><Icon name="sparkle" size={26} /></div>
-        <h2>What's on your mind?</h2>
-        <p className="hint">Ask anything. Attach images, PDFs or code — they're read in full.</p>
+        <h2>{t('What’s on your mind?')}</h2>
+        <p className="hint">{t('Ask anything. Images, PDFs and code are read in full.')}</p>
         <div className="starters">
           {STARTERS.map((s) => (
-            <button key={s} className="ghost" onClick={() => onPick(s)}>{s}</button>
+            <button key={s} className="ghost" onClick={() => onPick(t(s))}>{t(s)}</button>
           ))}
         </div>
       </div>
@@ -145,8 +146,8 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
                 if (e.key === 'Escape') { setDraft(m.content); setEditing(false); }
               }} />
             <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button className="ghost sm" onClick={() => { setDraft(m.content); setEditing(false); }}>Cancel</button>
-              <button className="sm" onClick={() => { onEdit(m, draft); setEditing(false); }}>Send</button>
+              <button className="ghost sm" onClick={() => { setDraft(m.content); setEditing(false); }}>{t('Cancel')}</button>
+              <button className="sm" onClick={() => { onEdit(m, draft); setEditing(false); }}>{t('Send')}</button>
             </div>
           </div>
         ) : (
@@ -156,9 +157,9 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
               <div className="user-text">{m.content}</div>
             </div>
             <div className="msg-actions">
-              <button className="act" onClick={copy} title="Copy">{copied ? '✓' : <Icon name="copy" size={14} />}</button>
+              <button className="act" onClick={copy} title={t('Copy')}>{copied ? '✓' : <Icon name="copy" size={14} />}</button>
               {!streaming && (
-                <button className="act" title="Edit and resend"
+                <button className="act" title={t('Edit and resend')}
                   onClick={() => { setDraft(m.content); setEditing(true); }}>
                   <Icon name="edit" size={14} />
                 </button>
@@ -166,8 +167,8 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
               {/* Rewind hands the conversation back: everything from here on is dropped and this
                   message returns to the composer, unsent. */}
               {!streaming && (
-                <button className="act" title="Rewind to here" onClick={() => onRewind(m)}>
-                  <Icon name="rewind" size={14} /><span className="lbl">Rewind</span>
+                <button className="act" title={t('Rewind to here')} onClick={() => onRewind(m)}>
+                  <Icon name="rewind" size={14} /><span className="lbl">{t('Rewind')}</span>
                 </button>
               )}
             </div>
@@ -185,7 +186,7 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
           <div className={'thinking' + (showThinking ? ' open' : '')}>
             <button className="thinking-head" onClick={() => setShowThinking((v) => !v)}>
               <Icon name="chevron-down" size={14} />
-              <span>{m.pending && !m.content ? 'Thinking…' : 'Thought process'}</span>
+              <span>{m.pending && !m.content ? t('Thinking…') : t('Thoughts')}</span>
             </button>
             {showThinking && <div className="thinking-body">{m.thinking}</div>}
           </div>
@@ -198,9 +199,9 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
         {m.error && <div className="msg-error"><Icon name="warn" size={14} />{m.error}</div>}
         {!m.pending && (
           <div className="msg-actions">
-            <button className="act" onClick={copy}>{copied ? '✓ Copied' : <><Icon name="copy" size={14} />Copy</>}</button>
-            {!streaming && <button className="act" onClick={() => onRetry(m)}><Icon name="retry" size={14} />Retry</button>}
-            {!streaming && <button className="act" onClick={() => onDelete(m)}><Icon name="trash" size={14} /></button>}
+            <button className="act" onClick={copy}>{copied ? `✓ ${t('Copied')}` : <><Icon name="copy" size={14} />{t('Copy')}</>}</button>
+            {!streaming && <button className="act" onClick={() => onRetry(m)}><Icon name="retry" size={14} />{t('Retry')}</button>}
+            {!streaming && <button className="act" onClick={() => onDelete(m)} title={t('Delete from here')} aria-label={t('Delete from here')}><Icon name="trash" size={14} /></button>}
             <span className="meta">
               {m.model}{m.cost ? ` · ${fmtUsd(m.cost)}` : ''}
             </span>
@@ -236,7 +237,7 @@ export function Attachments({ items, onRemove }: {
               <span className="s">{fmtSize(a.size)}</span>
             </a>
           )}
-          {onRemove && <button className="rm" onClick={() => onRemove(a)} aria-label={`Remove ${a.name}`}>×</button>}
+          {onRemove && <button className="rm" onClick={() => onRemove(a)} aria-label={t('Remove {name}', { name: a.name })}>×</button>}
         </div>
       ))}
     </div>

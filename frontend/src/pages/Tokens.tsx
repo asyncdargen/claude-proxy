@@ -5,6 +5,7 @@ import { ClaudeDesktopGuide } from './ClaudeDesktopGuide';
 import { TokenSettingsModal } from './tokenSettings';
 import { SpendToday, TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
+import { t } from '../i18n';
 
 export function Tokens() {
   const [tokens, setTokens] = useState<ProxyTokenDto[]>([]);
@@ -36,11 +37,11 @@ export function Tokens() {
 
   async function create() {
     setErr(null);
-    try { const t = await api.createToken(name || 'token'); setRevealed(t); setName(''); load(); }
+    try { const created = await api.createToken(name || 'token'); setRevealed(created); setName(''); load(); }
     catch (e: any) { setErr(e.message); }
   }
   async function del(id: number) {
-    if (!confirm('Delete this token? Clients using it stop working.')) return;
+    if (!confirm(t('Delete this token? Clients using it will stop working.'))) return;
     await api.deleteToken(id); load();
   }
   async function toggle(id: number, enabled: boolean) {
@@ -55,40 +56,40 @@ export function Tokens() {
     <div className="main-inner">
       <div className="page-head">
         <div>
-          <h1>Proxy Tokens</h1>
-          <p className="sub">Tokens you put into Claude Code to route through this proxy.</p>
+          <h1>{t('Proxy Tokens')}</h1>
+          <p className="sub">{t('Tokens for connecting Claude Code to this proxy.')}</p>
         </div>
       </div>
 
       <div className="tk-top">
-        <section className="panel tk-card" aria-label="New token">
-          <div className="tk-head"><h2>New token</h2></div>
+        <section className="panel tk-card" aria-label={t('New token')}>
+          <div className="tk-head"><h2>{t('New token')}</h2></div>
           <div className="row tk-create">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. laptop)" onKeyDown={(e) => e.key === 'Enter' && create()} />
-            <button onClick={create}>Create token</button>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Name, e.g. laptop')} onKeyDown={(e) => e.key === 'Enter' && create()} />
+            <button onClick={create}>{t('Create token')}</button>
           </div>
           {err && <div className="err">{err}</div>}
           {tok && (
             <div className="tokenreveal">
-              <b>New token — copy it now, it won't be shown again</b>
+              <b>{t("Copy the token now. It won't be shown again.")}</b>
               <div className="copyfield" style={{ marginTop: 8 }}>
                 <span className="mono">{tok}</span>
-                <Copy text={tok} label="Copy token" />
+                <Copy text={tok} label={t('Copy token')} />
               </div>
             </div>
           )}
           <div className="tk-kv">
-            <span className="hint">Base URL</span>
+            <span className="hint">{t('Base URL')}</span>
             <div className="copyfield"><span className="mono">{base}</span><Copy text={base} /></div>
           </div>
         </section>
         {me && (
-          <section className="panel tk-card" aria-label="Your usage today">
+          <section className="panel tk-card" aria-label={t('Your usage today')}>
             <div className="tk-head">
-              <h2>Today</h2>
-              <span className="hint">{fmtTokens(me.todayInputTokens)} in / {fmtTokens(me.todayOutputTokens)} out</span>
+              <h2>{t('Today')}</h2>
+              <span className="hint">{t('{in} in / {out} out', { in: fmtTokens(me.todayInputTokens), out: fmtTokens(me.todayOutputTokens) })}</span>
             </div>
-            <SpendToday spent={me.todayCost} limit={me.dailyCostLimit} none="no daily limit" />
+            <SpendToday spent={me.todayCost} limit={me.dailyCostLimit} none={t('no daily limit')} />
             <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
           </section>
         )}
@@ -96,17 +97,17 @@ export function Tokens() {
 
       {/* The snippets carry the token you just made, so there is nothing to swap in by hand;
           before that they show a placeholder. */}
-      <section className="panel tk-card" aria-label="Connect">
-        <div className="tk-head"><h2>Connect Claude Code</h2></div>
+      <section className="panel tk-card" aria-label={t('Connect')}>
+        <div className="tk-head"><h2>{t('Connect Claude Code')}</h2></div>
         <ConnectScripts base={base} token={tok ?? '<your-proxy-token>'} wrapper
-          extra={<button type="button" className="ghost sm" onClick={() => setDesktop(true)}>Claude Desktop…</button>} />
+          extra={<button type="button" className="ghost sm" onClick={() => setDesktop(true)}>{t('Claude Desktop…')}</button>} />
       </section>
 
       <TokenUsageSection source="proxy" tokens={tokens} onDelete={del} onToggle={toggle}
-        onEdit={setEditing} emptyHint="No tokens yet." />
+        onEdit={setEditing} emptyHint={t('No tokens yet.')} />
 
       {editing && (
-        <ProxyTokenModal token={tokens.find((t) => t.id === editing.id) ?? editing}
+        <ProxyTokenModal token={tokens.find((x) => x.id === editing.id) ?? editing}
           onClose={() => setEditing(null)} onChanged={load} />
       )}
       {desktop && <ClaudeDesktopGuide base={base} token={tok ?? null} onClose={() => setDesktop(false)} />}
@@ -132,15 +133,14 @@ function ProxyTokenModal({ token, onClose, onChanged }: {
     <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
       calls={{ setEnabled: api.setTokenEnabled, setService: api.setTokenService, rename: api.renameToken }}
       extra={{
-        title: 'Default model',
-        hint: <>Replaces the model of every request made with this token, whatever the client picked.
-          Add <span className="mono">[1m]</span> for the 1M-token context window. Empty = the client decides.</>,
+        title: t('Default model'),
+        hint: t('Overrides the model of every request. Add [1m] for the 1M context window. Empty: the client decides.'),
         initial: token.defaultModel ?? '',
         save: api.updateTokenModel,
         render: (value, set) => (
           <>
-            <input className="mono" list="proxy-token-models" value={value} aria-label="Default model"
-              onChange={(e) => set(e.target.value)} placeholder="e.g. claude-opus-5-5[1m]" />
+            <input className="mono" list="proxy-token-models" value={value} aria-label={t('Default model')}
+              onChange={(e) => set(e.target.value)} placeholder={t('e.g. {model}', { model: 'claude-opus-5-5[1m]' })} />
             <datalist id="proxy-token-models">
               {MODEL_SUGGESTIONS.map((m) => <option key={m} value={m} />)}
             </datalist>

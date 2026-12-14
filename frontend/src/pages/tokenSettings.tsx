@@ -5,6 +5,7 @@
 import { ReactNode, useState } from 'react';
 import { ProxyTokenDto } from '../api';
 import { Modal, Switch, Wizard, WizardStep } from '../ui';
+import { t } from '../i18n';
 
 export interface TokenSettingsApi {
   setEnabled: (id: number, v: boolean) => Promise<unknown>;
@@ -62,23 +63,23 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
 
-  const nameError = name.trim() ? null : 'Give the token a name';
+  const nameError = name.trim() ? null : t('Name is required');
   const steps: WizardStep[] = [
     {
-      key: 'access', title: 'Access',
+      key: 'access', title: t('Access'),
       invalid: nameError,
       content: (
         <div className="token-access">
           <label className="field">
-            <span>Name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={128} placeholder="e.g. laptop"
+            <span>{t('Name')}</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={128} placeholder={t('e.g. laptop')}
               aria-invalid={!!nameError} />
           </label>
           <div className="setting-list">
-            <SwitchRow title="Enabled" checked={enabled} onChange={setEnabled}
-              hint="Off: requests with this token get 401. The token is kept." />
-            <SwitchRow title="Service token" checked={service} onChange={setService}
-              hint="For bots and pipelines. Its spend is shown apart from yours." />
+            <SwitchRow title={t('Enabled')} checked={enabled} onChange={setEnabled}
+              hint={t('Off: requests get 401. The token is kept.')} />
+            <SwitchRow title={t('Service token')} checked={service} onChange={setService}
+              hint={t('For bots and pipelines. Spend is shown separately.')} />
           </div>
         </div>
       ),
@@ -87,8 +88,8 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
   ];
 
   return (
-    <Modal title={`Token · ${token.name}`} onClose={onClose} width={560}>
-      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} error={err} />
+    <Modal title={t('Token · {name}', { name: token.name })} onClose={onClose} width={560}>
+      <Wizard steps={steps} finishLabel={t('Save')} busy={busy} onFinish={save} onCancel={onClose} error={err} />
     </Modal>
   );
 }

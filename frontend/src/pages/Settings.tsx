@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RuntimeSettingDto, runtimeSettingsApi } from '../api';
 import { NumberInput, Select, Switch, Wizard, WizardStep } from '../ui';
 import { SkeletonLine } from '../Skeleton';
+import { plural, t } from '../i18n';
 
 /* Runtime settings: the service's operational knobs (background jobs, routing identity), each
    with its env value and an optional admin override that applies without a restart. Sections are
@@ -9,16 +10,16 @@ import { SkeletonLine } from '../Skeleton';
    field, but the step-by-step walk works the same. */
 
 const SOURCE_BADGE: Record<RuntimeSettingDto['source'], { cls: string; title: string }> = {
-  override: { cls: 'accent', title: 'Set on this page — wins over the env var' },
+  override: { cls: 'accent', title: 'Set here, overrides the env var' },
   env: { cls: 'active', title: 'From the server environment (.env / compose)' },
-  default: { cls: 'muted', title: 'Built-in default — neither an override nor an env var is set' },
+  default: { cls: 'muted', title: 'Built-in default, no override or env var set' },
 };
 
 const SECTION_HINT: Record<string, string> = {
-  'Limit probe': 'Background requests that keep every account\'s 5h / weekly reading fresh.',
-  'Model catalogue': 'Anthropic\'s /v1/models listing behind the routing gateways and the chat picker.',
-  'Pricing sync': 'The base price layer. Price overrides on Models & Pricing always win.',
-  'Routing & identity': 'How accounts are picked, and how the service introduces itself upstream.',
+  'Limit probe': 'Background requests that keep 5h and weekly readings fresh.',
+  'Model catalogue': 'Anthropic\'s /v1/models list for the routing gateways and the chat picker.',
+  'Pricing sync': 'Base price layer. Overrides on Models & Pricing win.',
+  'Routing & identity': 'Account selection and the identity sent upstream.',
   Housekeeping: 'Retention of internal state.',
 };
 
@@ -29,13 +30,13 @@ function fmtBound(s: RuntimeSettingDto): string | null {
 }
 
 function invalidReason(s: RuntimeSettingDto, v: string): string | null {
-  if (s.type === 'string') return v.trim() ? null : `${s.key} can't be empty`;
+  if (s.type === 'string') return v.trim() ? null : t("{key} can't be empty", { key: s.key });
   if (s.type === 'int' || s.type === 'double') {
     const n = Number(v);
-    if (!isFinite(n)) return `${s.key}: not a number`;
-    if (s.type === 'int' && !Number.isInteger(n)) return `${s.key}: whole number`;
-    if (s.min != null && n < s.min) return `${s.key}: at least ${s.min}`;
-    if (s.max != null && n > s.max) return `${s.key}: at most ${s.max}`;
+    if (!isFinite(n)) return t('{key}: not a number', { key: s.key });
+    if (s.type === 'int' && !Number.isInteger(n)) return t('{key}: must be a whole number', { key: s.key });
+    if (s.min != null && n < s.min) return t('{key}: at least {n}', { key: s.key, n: s.min });
+    if (s.max != null && n > s.max) return t('{key}: at most {n}', { key: s.key, n: s.max });
   }
   return null;
 }
@@ -63,22 +64,24 @@ function SettingField({ s, value, onChange, onReset, busy }: {
     <div className={`rs-field${dirty ? ' dirty' : ''}`} data-key={s.key}>
       <div className="rs-head">
         <span className="mono rs-key">{s.key}</span>
-        <span className={`badge ${badge.cls}`} title={badge.title}>{s.source}</span>
-        {dirty && <span className="badge warn" title="Not saved yet">unsaved</span>}
+        <span className={`badge ${badge.cls}`} title={t(badge.title)}>{t(s.source)}</span>
+        {dirty && <span className="badge warn" title={t('Not saved yet')}>{t('unsaved')}</span>}
         <span className="grow" />
         {s.override != null && (
           <button type="button" className="ghost sm" disabled={busy} onClick={onReset}
-            title={s.envValue != null ? `Drop the override — back to the env value ${s.envValue}` : `Drop the override — back to the default ${s.default}`}>
-            Reset
+            title={s.envValue != null
+              ? t('Remove the override, back to the env value {value}', { value: s.envValue })
+              : t('Remove the override, back to the default {value}', { value: s.default })}>
+            {t('Reset')}
           </button>
         )}
       </div>
       <p className="hint rs-desc">{s.description}</p>
       <div className="rs-control">{control}</div>
       <div className="hint rs-meta">
-        default <span className="mono">{s.default}</span>
-        {' · '}env {s.envValue != null ? <span className="mono">{s.envValue}</span> : <i>unset</i>}
-        {bound && <>{' · '}range {bound}</>}
+        {t('default')} <span className="mono">{s.default}</span>
+        {' · '}{t('env')} {s.envValue != null ? <span className="mono">{s.envValue}</span> : <i>{t('unset')}</i>}
+        {bound && <>{' · '}{t('range')} {bound}</>}
       </div>
     </div>
   );
@@ -119,7 +122,9 @@ export function Settings() {
         replace(await runtimeSettingsApi.set(s.key, value));
         saved++;
       }
-      setNote(saved ? `Saved ${saved} setting${saved === 1 ? '' : 's'} — applied immediately.` : 'Nothing to save.');
+      setNote(saved
+        ? t('Saved {n} {what}, applied now.', { n: saved, what: plural(saved, 'setting', 'settings', ['настройка', 'настройки', 'настроек']) })
+        : t('Nothing to save.'));
     } catch (e) {
       setErr((e as Error).message);
     } finally { setBusy(false); }
@@ -136,8 +141,8 @@ export function Settings() {
     const items = rows!.filter((s) => s.section === sec);
     return {
       key: sec,
-      title: sec,
-      hint: SECTION_HINT[sec],
+      title: t(sec),
+      hint: SECTION_HINT[sec] && t(SECTION_HINT[sec]),
       invalid: items.map((s) => invalidReason(s, draft[s.key] ?? '')).find(Boolean) ?? null,
       content: (
         <div className="rs-list">
@@ -154,10 +159,9 @@ export function Settings() {
     <div className="main-inner">
       <div className="page-head">
         <div>
-          <h1>Settings</h1>
+          <h1>{t('Settings')}</h1>
           <p className="sub">
-            Runtime knobs, read live by the service. An override set here wins over the env var and applies without a restart;
-            Reset drops it again.
+            {t('Read live by the service. An override here wins over the env var and applies without a restart. Reset removes it.')}
           </p>
         </div>
       </div>
@@ -168,7 +172,9 @@ export function Settings() {
           ? <div className="rs-list" aria-busy="true">{[0, 1, 2].map((i) => <SkeletonLine key={i} height={64} />)}</div>
           : (
             <Wizard steps={steps} togglePlacement="top" busy={busy} onFinish={save}
-              finishLabel={dirty.length ? `Save ${dirty.length} change${dirty.length === 1 ? '' : 's'}` : 'Save'} />
+              finishLabel={dirty.length
+                ? t('Save {n} {what}', { n: dirty.length, what: plural(dirty.length, 'change', 'changes', ['изменение', 'изменения', 'изменений']) })
+                : t('Save')} />
           )}
       </div>
     </div>

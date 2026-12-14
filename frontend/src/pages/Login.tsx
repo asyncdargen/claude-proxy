@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { claimAutoSso, forgetSso, navigation, rememberSso } from '../ssoAuto';
 import { api, OidcPublicConfig, UserDto } from '../api';
 import { Icon, LangToggle } from '../ui';
+import { t } from '../i18n';
 
 // The callback only ever sends one of these fixed codes; anything else is shown generically.
 const SSO_ERRORS: Record<string, string> = {
-  idp_error: 'Sign-in was cancelled or refused by the identity provider.',
-  invalid_request: 'The sign-in attempt expired or was not started here. Please try again.',
-  token_error: 'The identity provider response could not be verified.',
+  idp_error: 'The identity provider cancelled or refused sign-in.',
+  invalid_request: 'Sign-in expired or was started elsewhere. Try again.',
+  token_error: 'Could not verify the identity provider response.',
   forbidden: 'Your account is not allowed to use this panel.',
-  no_account: 'No panel account is linked to this identity. Ask an administrator.',
-  pending: 'Your account was created and is waiting for an administrator to approve it.',
-  unavailable: 'The identity provider is unreachable. Try again later.',
+  no_account: 'No panel account is linked to this identity. Ask an admin.',
+  pending: 'Account created. Waiting for admin approval.',
+  unavailable: 'Identity provider unreachable. Try again later.',
 };
 
 export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; autoSso: boolean }) {
@@ -29,7 +30,7 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
     if (ssoError !== null) {
       forgetSso();
       setErr(Object.prototype.hasOwnProperty.call(SSO_ERRORS, ssoError)
-        ? SSO_ERRORS[ssoError] : 'SSO sign-in failed.');
+        ? t(SSO_ERRORS[ssoError]) : t('SSO sign-in failed.'));
       const params = new URLSearchParams(window.location.search);
       params.delete('sso_error');
       const rest = params.toString();
@@ -57,7 +58,7 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
       forgetSso();
       onLogin(u);
     } catch (e: any) {
-      setErr(e.message || 'Login failed');
+      setErr(e.message || t('Sign-in failed'));
     } finally {
       setBusy(false);
     }
@@ -79,22 +80,22 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
           // A full navigation (not fetch): the server redirects to the IdP. startUrl is the
           // callback's origin, so the transaction cookie lands on the host the IdP returns to.
           <button type="button" style={{ width: '100%', marginBottom: passwordLogin ? 14 : 0 }}
-            onClick={() => { rememberSso(); navigation.start(sso.startUrl!); }}>{sso.buttonLabel || 'Sign in with SSO'}</button>
+            onClick={() => { rememberSso(); navigation.start(sso.startUrl!); }}>{sso.buttonLabel || t('Sign in with SSO')}</button>
         )}
         {passwordLogin && (
           <>
             <label className="field">
-              <span>Username</span>
+              <span>{t('Username')}</span>
               <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={!sso?.enabled} />
             </label>
             <label className="field">
-              <span>Password</span>
+              <span>{t('Password')}</span>
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </label>
           </>
         )}
         {err && <div className="err">{err}</div>}
-        {passwordLogin && <button className="login-submit" disabled={busy} type="submit">{busy ? '…' : 'Sign in'}</button>}
+        {passwordLogin && <button className="login-submit" disabled={busy} type="submit">{busy ? '…' : t('Sign in')}</button>}
       </form>
     </div>
   );

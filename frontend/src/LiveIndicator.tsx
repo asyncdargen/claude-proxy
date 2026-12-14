@@ -1,10 +1,11 @@
 import { LiveState, useLiveState } from './live';
+import { t } from './i18n';
 
 const TITLES: Record<LiveState, string> = {
-  open: 'Live: updates are pushed as they happen',
+  open: 'Live updates on',
   connecting: 'Connecting to live updates…',
-  down: 'Live connection unavailable: refreshing on a timer instead',
-  idle: 'Nothing on this page updates by itself',
+  down: 'Live updates down, refreshing on a timer',
+  idle: 'No live updates on this page',
 };
 
 /**
@@ -13,5 +14,6 @@ const TITLES: Record<LiveState, string> = {
  */
 export function LiveIndicator() {
   const state = useLiveState();
-  return <span className={`live-dot ${state}`} title={TITLES[state]} role="status" aria-label={TITLES[state]} />;
+  const title = t(TITLES[state]);
+  return <span className={`live-dot ${state}`} title={title} role="status" aria-label={title} />;
 }

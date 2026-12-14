@@ -5,6 +5,7 @@ import { ChartMode, Series, SERIES_COLORS, StackedChart } from '../Chart';
 import { fmtWindowPct, ModelUsage, TokenKindSeries, UsageEvent, WindowDaily } from '../api';
 import { Icon, NumberInput, Segmented, SortValue } from '../ui';
 import { LIVE_RANGES, LIVE_REFRESH_MS, LiveRange } from '../liveRange';
+import { plural, t } from '../i18n';
 
 export const W5H = '#5a7fb0';
 export const WWK = '#c96442';
@@ -62,7 +63,7 @@ export function CacheWriteCell({ e }: { e: UsageEvent }) {
   const oneHour = e.cacheWrite1hTokens ?? 0;
   if (!oneHour) return <>{total}</>;
   return (
-    <span title={`1h TTL: ${oneHour.toLocaleString()} · 5m TTL: ${(total - oneHour).toLocaleString()}\nThe 1h tier costs ~1.6× the 5m one.`}>
+    <span title={t('1h TTL: {h} · 5m TTL: {m}\n1h writes cost ~1.6× more.', { h: oneHour.toLocaleString(), m: (total - oneHour).toLocaleString() })}>
       {total} <span className="hint">·1h {oneHour}</span>
     </span>
   );
@@ -77,9 +78,9 @@ export function PremiumMarks({ e }: { e: UsageEvent }) {
   if (!e.fast && !e.webSearchRequests) return null;
   return (
     <>
-      {e.fast && <span className="badge warn" title="Served in fast mode — a premium price tier on the same model.">fast</span>}
+      {e.fast && <span className="badge warn" title={t('Fast mode: premium price tier.')}>{t('fast')}</span>}
       {e.webSearchRequests > 0 && (
-        <span className="badge muted" title={`${e.webSearchRequests} server-side web search${e.webSearchRequests === 1 ? '' : 'es'}, billed per call on top of the tokens.`}>
+        <span className="badge muted" title={t('{n} {searches}, billed per call.', { n: e.webSearchRequests, searches: plural(e.webSearchRequests, 'web search', 'web searches', ['веб-поиск', 'веб-поиска', 'веб-поисков']) })}>
           🔍{e.webSearchRequests}
         </span>
       )}
@@ -98,7 +99,7 @@ export function sumKinds(s: TokenKindSeries): number {
 }
 
 export function tokenSeries(src: TokenKindSeries, hidden: Set<string>): Series[] {
-  return TOKEN_KINDS.filter((k) => !hidden.has(k.key)).map((k) => ({ name: k.label, color: k.color, values: src[k.key] || [] }));
+  return TOKEN_KINDS.filter((k) => !hidden.has(k.key)).map((k) => ({ name: t(k.label), color: k.color, values: src[k.key] || [] }));
 }
 
 /** Shared time-series control bar for the Statistics + My Stats pages: period presets
@@ -124,41 +125,41 @@ export function RangeControls({ days, onDays, endDate, onEndDate, mode, onMode, 
         {onLive && LIVE_RANGES.map((r) => (
           <button key={r.value} type="button" aria-pressed={live === r.value}
             className={'seg' + (live === r.value ? ' active' : '')}
-            onClick={() => onLive(r.value)}>{r.label}</button>
+            onClick={() => onLive(r.value)}>{t(r.label)}</button>
         ))}
         {PRESETS.map((p) => {
           const on = !isLive && !showCustom && days === p;
           return (
             <button key={p} type="button" aria-pressed={on} className={'seg' + (on ? ' active' : '')}
-              onClick={() => { setShowCustom(false); onLive?.(null); onDays(p); }}>{p}d</button>
+              onClick={() => { setShowCustom(false); onLive?.(null); onDays(p); }}>{t('{n}d', { n: p })}</button>
           );
         })}
         <button type="button" aria-pressed={!isLive && showCustom}
           className={'seg' + (!isLive && showCustom ? ' active' : '')}
-          onClick={() => { setShowCustom(true); onLive?.(null); }}>Custom</button>
+          onClick={() => { setShowCustom(true); onLive?.(null); }}>{t('Custom')}</button>
       </div>
       {!isLive && showCustom && (
         <span className="custom-days">
           <NumberInput value={days} min={1} max={maxDays} onChange={onDays} className="days-field" />
-          <span className="hint">days</span>
+          <span className="hint">{t('days')}</span>
         </span>
       )}
       <Segmented<ChartMode> value={mode} onChange={onMode} options={[
-        { value: 'bars', label: <><Icon name="bars" size={15} /><span>Bars</span></> },
-        { value: 'area', label: <><Icon name="area" size={15} /><span>Area</span></> },
-        { value: 'lines', label: <><Icon name="lines" size={15} /><span>Lines</span></> },
+        { value: 'bars', label: <><Icon name="bars" size={15} /><span>{t('Bars')}</span></> },
+        { value: 'area', label: <><Icon name="area" size={15} /><span>{t('Area')}</span></> },
+        { value: 'lines', label: <><Icon name="lines" size={15} /><span>{t('Lines')}</span></> },
       ]} />
       {isLive ? (
         <div className="daterange">
-          <span className="live-badge" title={`Refreshes as new usage lands (every ${LIVE_REFRESH_MS / 1000}s while live updates are unavailable)`}>
-            <span className="live-dot" aria-hidden="true" />Live
+          <span className="live-badge" title={t('Updates as usage arrives; polls every {n}s while offline.', { n: LIVE_REFRESH_MS / 1000 })}>
+            <span className="live-dot" aria-hidden="true" />{t('Live')}
           </span>
         </div>
       ) : (
         <div className="daterange">
-          <button className="ghost sm" onClick={() => onEndDate(shiftDate(endDate, -days))}>← prev</button>
+          <button className="ghost sm" onClick={() => onEndDate(shiftDate(endDate, -days))}>{t('← prev')}</button>
           <span className="hint mono">{rangeStart} … {endDate}</span>
-          <button className="ghost sm" disabled={atToday} onClick={() => onEndDate(shiftDate(endDate, days))}>next →</button>
+          <button className="ghost sm" disabled={atToday} onClick={() => onEndDate(shiftDate(endDate, days))}>{t('next →')}</button>
         </div>
       )}
     </div>
@@ -188,14 +189,14 @@ export function WindowBurnCharts({ data, mode, hint, height = 190 }: {
   const series = (pick: (a: WindowDaily['perAccount'][number]) => number[], total: number[]): Series[] =>
     perAcct
       ? items.map((it) => ({ name: it.label, color: it.color, values: pick(it.a) }))
-      : [{ name: 'Total', color: SERIES_COLORS[0], values: total }];
+      : [{ name: t('Total'), color: SERIES_COLORS[0], values: total }];
 
   const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
   const legend = items.map((it) => ({ key: it.key, label: it.label, color: it.color }));
 
   const panels = [
-    { title: '5-hour window burned', total: data.totalFiveHour, pick: (a: WindowDailySrc) => a.fiveHour },
-    { title: 'Weekly window burned', total: data.totalWeekly, pick: (a: WindowDailySrc) => a.weekly },
+    { title: '5-hour window used', total: data.totalFiveHour, pick: (a: WindowDailySrc) => a.fiveHour },
+    { title: 'Weekly window used', total: data.totalWeekly, pick: (a: WindowDailySrc) => a.weekly },
   ];
 
   return (
@@ -203,7 +204,7 @@ export function WindowBurnCharts({ data, mode, hint, height = 190 }: {
       {panels.map((c) => (
         <div className="panel" key={c.title}>
           <div className="chart-card-head">
-            <span className="t">{c.title}</span>
+            <span className="t">{t(c.title)}</span>
             <span className="v">{fmtWindowPct(sum(c.total))}</span>
           </div>
           {/* always stacked: the stack height is the pool total, which is the point of the chart */}

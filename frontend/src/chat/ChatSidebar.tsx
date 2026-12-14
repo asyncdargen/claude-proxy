@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatDto } from '../api';
 import { AnchoredMenu, Icon } from '../ui';
+import { t } from '../i18n';
 
 /** Buckets the list the way a person reads it: pinned first, then by recency. */
 function group(chats: ChatDto[]): { label: string; items: ChatDto[] }[] {
@@ -55,33 +56,33 @@ export function ChatSidebar({
     <aside className="chat-side">
       <div className="chat-side-top">
         <button className="new-chat" onClick={onNew}>
-          <Icon name="plus" size={16} /><span>New chat</span>
+          <Icon name="plus" size={16} /><span>{t('New chat')}</span>
         </button>
-        <button className="ghost icon close-side" onClick={onClose} aria-label="Close conversations">
+        <button className="ghost icon close-side" onClick={onClose} aria-label={t('Hide chats')}>
           <Icon name="collapse" size={16} />
         </button>
       </div>
 
       <div className="chat-search">
         <Icon name="search" size={15} />
-        <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder="Search chats"
-          aria-label="Search chats" />
-        {query && <button className="x" onClick={() => onQuery('')} aria-label="Clear search">×</button>}
+        <input value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t('Search chats')}
+          aria-label={t('Search chats')} />
+        {query && <button className="x" onClick={() => onQuery('')} aria-label={t('Clear search')}>×</button>}
       </div>
 
       <div className="chat-list">
         {temporary && (
           <button className={'chat-row temp active'} onClick={onTemporary}>
-            <span className="t"><Icon name="ghost" size={14} /> Temporary chat</span>
-            <span className="p">Nothing here is saved</span>
+            <span className="t"><Icon name="ghost" size={14} /> {t('Temporary chat')}</span>
+            <span className="p">{t('Not saved')}</span>
           </button>
         )}
         {groups.length === 0 && !temporary && (
-          <p className="empty">{query ? 'Nothing matches that search.' : 'No conversations yet.'}</p>
+          <p className="empty">{query ? t('No matches.') : t('No chats yet.')}</p>
         )}
         {groups.map((g) => (
           <div key={g.label} className="chat-group">
-            <div className="chat-group-label">{g.label}</div>
+            <div className="chat-group-label">{t(g.label)}</div>
             {g.items.map((c) => (
               <div key={c.id} className={'chat-row-wrap' + (c.id === activeId && !temporary ? ' active' : '')}>
                 {renaming === c.id ? (
@@ -101,7 +102,7 @@ export function ChatSidebar({
                   </button>
                 )}
                 <button
-                  className="row-menu-btn" aria-label="Chat actions"
+                  className="row-menu-btn" aria-label={t('Chat actions')}
                   onClick={(e) => {
                     e.stopPropagation();
                     const anchor = e.currentTarget;
@@ -110,11 +111,11 @@ export function ChatSidebar({
                 >⋯</button>
                 {menu?.id === c.id && (
                   <AnchoredMenu anchor={menu.anchor} onClose={() => setMenu(null)}>
-                    <button onClick={() => { setDraft(c.title); setRenaming(c.id); setMenu(null); }}>Rename</button>
-                    <button onClick={() => { onPin(c); setMenu(null); }}>{c.pinned ? 'Unpin' : 'Pin'}</button>
-                    <button onClick={() => { onCopy(c); setMenu(null); }}>Duplicate</button>
-                    <button onClick={() => { onArchive(c); setMenu(null); }}>{c.archived ? 'Unarchive' : 'Archive'}</button>
-                    <button className="danger" onClick={() => { onDelete(c); setMenu(null); }}>Delete</button>
+                    <button onClick={() => { setDraft(c.title); setRenaming(c.id); setMenu(null); }}>{t('Rename')}</button>
+                    <button onClick={() => { onPin(c); setMenu(null); }}>{c.pinned ? t('Unpin') : t('Pin')}</button>
+                    <button onClick={() => { onCopy(c); setMenu(null); }}>{t('Duplicate')}</button>
+                    <button onClick={() => { onArchive(c); setMenu(null); }}>{c.archived ? t('Unarchive') : t('Archive')}</button>
+                    <button className="danger" onClick={() => { onDelete(c); setMenu(null); }}>{t('Delete')}</button>
                   </AnchoredMenu>
                 )}
               </div>
@@ -124,9 +125,9 @@ export function ChatSidebar({
       </div>
 
       <div className="chat-side-foot">
-        <button className="ghost sm" onClick={onOpenMemory}><Icon name="memory" size={15} /><span>Memory</span></button>
-        <button className="ghost sm" onClick={onOpenImport}><Icon name="import" size={15} /><span>Import</span></button>
-        <button className="ghost sm" onClick={onOpenSettings}><Icon name="settings" size={15} /><span>Settings</span></button>
+        <button className="ghost sm" onClick={onOpenMemory}><Icon name="memory" size={15} /><span>{t('Memory')}</span></button>
+        <button className="ghost sm" onClick={onOpenImport}><Icon name="import" size={15} /><span>{t('Import')}</span></button>
+        <button className="ghost sm" onClick={onOpenSettings}><Icon name="settings" size={15} /><span>{t('Settings')}</span></button>
       </div>
     </aside>
   );

@@ -100,6 +100,14 @@ to server runtime state). See `docs/superpowers/specs/2026-07-12-repo-restructur
 | `repo/` | Data access: Users, Roles, Groups, ProxyTokens, Usage, ModelPrices, WindowSnapshots, Settings, OAuthAdd. |
 | `oauth/ClaudeOAuth.kt` | PKCE "Login with Claude" flow to add accounts. |
 
+**UI language** (`frontend/src/i18n.ts`): English strings are the keys — `t('Save')`,
+`t('Delete {name}?', { name })`, `plural(n, …)`, `tNode` for markup inside a sentence; Russian lives
+in `src/i18n/<area>.ts` (shell/accounts/stats/admin/chat/tokens, merged in `i18n/index.ts`, later
+files win on a shared key). Call `t()` at render time, never at module scope; a missing entry falls
+back to English. The switch (English/Русский) sits under the theme one and re-keys the shell.
+Server-sent texts (permission catalogue, settings descriptions, errors) are translated client-side
+only where their English is in a dictionary.
+
 Frontend lives in `frontend/src/` (`App.tsx` = router shell, `api.ts`, `Chart.tsx`, `ui.tsx`,
 `pages/*`, `chat/*`). Section URLs: `/chat` (+ `/chat/:id`), `/dashboard`, `/my/accounts`,
 `/my/stats`, `/stats`, `/tokens`, `/pricing`, `/users` (react-router; nginx `try_files` falls

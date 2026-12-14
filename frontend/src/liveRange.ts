@@ -2,6 +2,7 @@
 // a day hourly. The server builds the grid (`range=` on the series endpoints); this module holds
 // the range catalogue, the refresh hook and the bucket-label formatting.
 import { useLiveRefetch } from './live';
+import { t } from './i18n';
 
 export type LiveRange = '1h' | '6h' | '24h';
 
@@ -23,9 +24,9 @@ export function useLiveRefresh(enabled: boolean, ms: number, fn: () => void) {
 
 /** "5 min" / "30 min" / "hour" / "day" — the unit in a chart title like "Spend per 5 min". */
 export function bucketUnit(bucketSeconds?: number | null): string {
-  if (!bucketSeconds) return 'day';
-  if (bucketSeconds % 3600 === 0) return bucketSeconds === 3600 ? 'hour' : `${bucketSeconds / 3600} h`;
-  return `${Math.round(bucketSeconds / 60)} min`;
+  if (!bucketSeconds) return t('day');
+  if (bucketSeconds % 3600 === 0) return bucketSeconds === 3600 ? t('hour') : t('{n} h', { n: bucketSeconds / 3600 });
+  return t('{n} min', { n: Math.round(bucketSeconds / 60) });
 }
 
 const hhmm = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

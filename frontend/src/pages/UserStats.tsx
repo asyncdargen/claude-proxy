@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, UserStatsOverview } from '../api';
 import { UserStatsView } from './UserStatsView';
+import { t } from '../i18n';
 
 export function UserStats() {
   const { id } = useParams();
@@ -29,12 +30,12 @@ export function UserStats() {
       <div className="page-head">
         <div>
           <h1>
-            {selected?.username ?? `User #${uid}`}
-            {selected && !selected.enabled && <span className="badge bad title-badge">disabled</span>}
+            {selected?.username ?? t('User #{id}', { id: uid })}
+            {selected && !selected.enabled && <span className="badge bad title-badge">{t('disabled')}</span>}
           </h1>
-          <p className="sub">Full usage statistics for this user — all sources, per token.</p>
+          <p className="sub">{t('All usage of this user, across sources and tokens.')}</p>
         </div>
-        <button className="ghost" onClick={() => navigate('/users')}>← Users</button>
+        <button className="ghost" onClick={() => navigate('/users')}>{t('← Users')}</button>
       </div>
       <UserStatsView userId={uid} canReset onResetDone={load} />
     </div>

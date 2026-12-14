@@ -1,5 +1,6 @@
 import type { LiveSessions } from './live';
 import { SESSION_EXPIRED_EVENT } from './ssoAuto';
+import { getLang, t } from './i18n';
 // Thin fetch wrapper for the management API. Cookies carry the session.
 let sessionGeneration = 0;
 
@@ -523,7 +524,7 @@ export function continueChatStream(id: number, signal?: AbortSignal): Promise<nu
     else if (e.type === 'error') failure = String(e.message);
   }, signal).then(() => {
     if (failure) throw new Error(failure);
-    if (chatId == null) throw new Error('The compaction ended without producing a chat.');
+    if (chatId == null) throw new Error(t('Compaction finished without creating a chat.'));
     return chatId;
   });
 }
@@ -969,9 +970,11 @@ export function fmtDuration(ms: number): string {
   const d = Math.floor(ms / 86_400_000);
   const h = Math.floor((ms % 86_400_000) / 3_600_000);
   const m = Math.floor((ms % 3_600_000) / 60_000);
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+  // unit letters follow the UI language; the tests (and English) keep "2h 5m"
+  const [ud, uh, um] = getLang() === 'ru' ? ['д', 'ч', 'м'] : ['d', 'h', 'm'];
+  if (d > 0) return `${d}${ud} ${h}${uh} ${m}${um}`;
+  if (h > 0) return `${h}${uh} ${m}${um}`;
+  return `${m}${um}`;
 }
 
 /* ---------------------------------------------------------------- runtime settings (admin)
@@ -1000,7 +1003,7 @@ export const runtimeSettingsApi = {
 export function fmtReset(iso: string | null, now: number = Date.now()): string {
   if (!iso) return '—';
   const diff = new Date(iso).getTime() - now;
-  if (diff <= 0) return 'now';
+  if (diff <= 0) return t('now');
   return fmtDuration(diff);
 }
 

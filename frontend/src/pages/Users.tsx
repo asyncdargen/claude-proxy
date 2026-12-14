@@ -9,6 +9,7 @@ import { useLiveRefetch } from '../live';
 import {
   byRank, describeLimit, inheritedByRole, LIMIT_KINDS, NO_LIMITS, resolveUser, RoleNode, toNode, wouldCycle,
 } from '../roles';
+import { plural, t } from '../i18n';
 import './users.css';
 
 /** Rows per page in both lists: a screenful without scrolling on a laptop. */
@@ -50,18 +51,18 @@ export function Users({ isAdmin, meId }: { isAdmin: boolean; meId?: number }) {
   return (
     <div className="main-inner">
       <div className="section-head" style={{ marginTop: 0 }}>
-        <div><h1>Users &amp; Roles</h1><p className="sub" style={{ margin: 0 }}>Who can use what: roles, permissions, account pools and daily spend limits.</p></div>
+        <div><h1>{t('Users & roles')}</h1><p className="sub" style={{ margin: 0 }}>{t('Roles, permissions, pools and daily spend limits.')}</p></div>
         <div className="row wrap">
-          {isAdmin && <button className="ghost" onClick={async () => { if (confirm('Reset usage statistics for ALL users? This cannot be undone.')) { const r = await api.resetAllStats(); alert(r.message); load(); } }}>Reset all stats</button>}
-          <button className="ghost" onClick={() => setEditingRole('new')}>+ New role</button>
-          <button onClick={() => setEditing('new')}>+ New user</button>
+          {isAdmin && <button className="ghost" onClick={async () => { if (confirm(t("Reset statistics for all users? This can't be undone."))) { const r = await api.resetAllStats(); alert(r.message); load(); } }}>{t('Reset all stats')}</button>}
+          <button className="ghost" onClick={() => setEditingRole('new')}>{t('+ New role')}</button>
+          <button onClick={() => setEditing('new')}>{t('+ New user')}</button>
         </div>
       </div>
 
-      <h2>Users</h2>
+      <h2>{t('Users')}</h2>
       {!users ? <SkeletonTable rows={4} cols={4} /> : <UserList users={users} groups={groups} onOpen={setEditing} onChange={load} canViewAs={isAdmin} meId={meId} />}
 
-      <h2>Roles</h2>
+      <h2>{t('Roles')}</h2>
       {!users ? (
         <div className="panel" style={{ display: 'grid', gap: 10 }}>
           <SkeletonLine width={140} height={13} />
@@ -108,46 +109,46 @@ export function UserList({ users, groups, onOpen, onChange, canViewAs = false, m
   return (
     <>
       <div className="list-tools">
-        <ListSearch value={list.q} onChange={list.setQ} placeholder="Search users, emails, roles…"
-          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "user" : "users"}`} />
+        <ListSearch value={list.q} onChange={list.setQ} placeholder={t('Search users, emails, roles…')}
+          count={list.q ? t('{n} of {total}', { n: list.matched, total: list.total }) : `${list.total} ${plural(list.total, 'user', 'users', ['пользователь', 'пользователя', 'пользователей'])}`} />
       </div>
       {viewErr && <div className="err" role="alert">{viewErr}</div>}
-      {list.rows.length === 0 ? <p className="hint">No users match.</p> : (
+      {list.rows.length === 0 ? <p className="hint">{t('No users match.')}</p> : (
         // a grid, so the table semantics are spelled out: that's what lets the headers carry aria-sort
-        <div className="ulist" role="table" aria-label="Users">
+        <div className="ulist" role="table" aria-label={t('Users')}>
           <div className="ulist-head" role="row">
-            <SortCell k="user" sort={sort}>User</SortCell><SortCell k="roles" sort={sort}>Roles</SortCell>
-            <SortCell k="pools" sort={sort} className="col-groups">Pools</SortCell>
-            <SortCell k="spend" sort={sort}>Today <span className="hint">UTC</span></SortCell>
-            <span role="columnheader" className="col-on">On</span>
+            <SortCell k="user" sort={sort}>{t('User')}</SortCell><SortCell k="roles" sort={sort}>{t('Roles')}</SortCell>
+            <SortCell k="pools" sort={sort} className="col-groups">{t('Pools')}</SortCell>
+            <SortCell k="spend" sort={sort}>{t('Today')} <span className="hint">UTC</span></SortCell>
+            <span role="columnheader" className="col-on">{t('On')}</span>
           </div>
           {list.rows.map((u) => {
-            const pools = u.allGroups ? <span className="badge accent">all groups</span>
+            const pools = u.allGroups ? <span className="badge accent">{t('all groups')}</span>
               : (u.effectiveGroups ?? u.allowedGroups).length
                 ? <div className="pillrow">{(u.effectiveGroups ?? u.allowedGroups).map((g) => <span key={g} className="grouptag">{groupName(g)}</span>)}</div>
-                : <span className="hint">ungrouped only</span>;
+                : <span className="hint">{t('ungrouped only')}</span>;
             return (
               <div key={u.id} className="ulist-row" role="row" tabIndex={0}
                 onClick={() => onOpen(u)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(u); }}>
                 <span className="col-user" role="cell">
                   <b>{u.username}</b>
-                  {u.ssoLinked && <span className="badge accent" title="Linked to an SSO identity">SSO</span>}
-                  {!u.enabled && <span className="badge muted">disabled</span>}
+                  {u.ssoLinked && <span className="badge accent" title={t('Linked to SSO')}>SSO</span>}
+                  {!u.enabled && <span className="badge muted">{t('disabled')}</span>}
                   {u.email && <span className="hint ellipsis">{u.email}</span>}
                 </span>
                 <span className="col-roles" role="cell">
-                  {u.roles.length ? <div className="pillrow">{u.roles.map((r) => <span key={r} className="grouptag">{r}</span>)}</div> : <span className="hint">no roles</span>}
+                  {u.roles.length ? <div className="pillrow">{u.roles.map((r) => <span key={r} className="grouptag">{r}</span>)}</div> : <span className="hint">{t('no roles')}</span>}
                 </span>
                 <span className="col-groups" role="cell">{pools}</span>
                 <span className="col-spend" role="cell">
                   {u.dailyCostLimit == null
-                    ? <><b>{fmtUsd(u.todayCost)}</b> <span className="hint">{fmtTokens(u.todayInputTokens + u.todayOutputTokens)} tok</span></>
+                    ? <><b>{fmtUsd(u.todayCost)}</b> <span className="hint">{t('{n} tok', { n: fmtTokens(u.todayInputTokens + u.todayOutputTokens) })}</span></>
                     : <BudgetCell used={u.todayCost} limit={u.dailyCostLimit} />}
                 </span>
                 <span className="col-on" role="cell" onClick={(e) => e.stopPropagation()}>
                   {viewable(u) && (
                     <button type="button" className="ghost icon viewas-eye" onClick={() => viewAs(u)}
-                      title={`View the panel as ${u.username} (read-only)`} aria-label={`View as ${u.username}`}>
+                      title={t('View as {name} (read-only)', { name: u.username })} aria-label={t('View as {name}', { name: u.username })}>
                       <Icon name="eye" size={16} />
                     </button>
                   )}
@@ -165,16 +166,16 @@ export function UserList({ users, groups, onOpen, onChange, canViewAs = false, m
 
 function poolSummary(r: RoleDto, groups: GroupDto[]): string {
   const eff = r.effective;
-  if (r.allGroups || eff?.allGroupsFrom) return 'all groups';
+  if (r.allGroups || eff?.allGroupsFrom) return t('all groups');
   const ids = eff ? eff.groups.map((g) => g.groupId) : (r.groups ?? []);
-  if (!ids.length) return 'ungrouped only';
+  if (!ids.length) return t('ungrouped only');
   return ids.map((id) => groups.find((g) => g.id === id)?.name ?? `#${id}`).join(', ');
 }
 
 function limitSummary(r: RoleDto): string {
   const eff = r.effective?.limits ?? [];
-  if (!eff.length) return 'no limits';
-  return eff.map((l) => `${fmtUsd(l.value)} ${l.kind}`).join(' · ');
+  if (!eff.length) return t('no limits');
+  return eff.map((l) => `${fmtUsd(l.value)} ${t(l.kind)}`).join(' · ');
 }
 
 export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: GroupDto[]; onOpen: (r: RoleDto) => void }) {
@@ -184,18 +185,18 @@ export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: 
   return (
     <>
       <div className="list-tools">
-        <ListSearch value={list.q} onChange={list.setQ} placeholder="Search roles…"
-          count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "role" : "roles"}`} />
+        <ListSearch value={list.q} onChange={list.setQ} placeholder={t('Search roles…')}
+          count={list.q ? t('{n} of {total}', { n: list.matched, total: list.total }) : `${list.total} ${plural(list.total, 'role', 'roles', ['роль', 'роли', 'ролей'])}`} />
         {roles.length > 1 && (
-          <div className="sort-bar" role="group" aria-label="Sort roles">
-            <span className="hint">Sort</span>
-            <SortButton k="name" sort={sort} pressed>Name</SortButton>
-            <SortButton k="rank" sort={sort} pressed>Rank</SortButton>
-            <SortButton k="users" sort={sort} pressed>Users</SortButton>
+          <div className="sort-bar" role="group" aria-label={t('Sort roles')}>
+            <span className="hint">{t('Sort')}</span>
+            <SortButton k="name" sort={sort} pressed>{t('Name')}</SortButton>
+            <SortButton k="rank" sort={sort} pressed>{t('Rank')}</SortButton>
+            <SortButton k="users" sort={sort} pressed>{t('Users')}</SortButton>
           </div>
         )}
       </div>
-      {list.rows.length === 0 ? <p className="hint">No roles match.</p> : (
+      {list.rows.length === 0 ? <p className="hint">{t('No roles match.')}</p> : (
         <div className="rlist" role="list">
           {list.rows.map((r) => {
             const n = r.effective?.permissions.length ?? r.permissions.length;
@@ -203,16 +204,16 @@ export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: 
             return (
               <button key={r.id} type="button" className="rlist-row" role="listitem" onClick={() => onOpen(r)}>
                 <span className="rlist-main">
-                  <span className="rlist-name"><b>{r.name}</b><span className="badge muted" title="Rank: the higher role's limits win">rank {r.rank ?? 0}</span>
-                    {admin && <span className="badge accent">admin</span>}
-                    {r.system && <span className="badge muted" title="System role — can't be deleted">system</span>}</span>
+                  <span className="rlist-name"><b>{r.name}</b><span className="badge muted" title={t('Higher rank wins on limits')}>{t('rank {n}', { n: r.rank ?? 0 })}</span>
+                    {admin && <span className="badge accent">{t('admin')}</span>}
+                    {r.system && <span className="badge muted" title={t("System role, can't be deleted.")}>{t('system')}</span>}</span>
                   {r.description && <span className="hint ellipsis">{r.description}</span>}
                 </span>
                 <span className="rlist-meta">
-                  <span>{admin ? 'all permissions' : `${n} permission${n === 1 ? '' : 's'}`}</span>
+                  <span>{admin ? t('all permissions') : `${n} ${plural(n, 'permission', 'permissions', ['право', 'права', 'прав'])}`}</span>
                   <span>{poolSummary(r, groups)}</span>
                   <span>{limitSummary(r)}</span>
-                  <span className="hint">{r.userCount ?? 0} user{r.userCount === 1 ? '' : 's'}</span>
+                  <span className="hint">{r.userCount ?? 0} {plural(r.userCount ?? 0, 'user', 'users', ['пользователь', 'пользователя', 'пользователей'])}</span>
                 </span>
                 <Icon name="chevron-down" size={16} />
               </button>
@@ -244,14 +245,14 @@ function LimitField({ label, hint, on, value, onToggle, onValue, fallback }: {
   return (
     <div className="limit-field">
       <div className="limit-head">
-        <span><b>{label}</b> <span className="hint">· {hint}</span></span>
+        <span><b>{t(label)}</b> <span className="hint">· {t(hint)}</span></span>
         <Switch checked={on} onChange={onToggle} />
       </div>
       {on ? (
         <div className="row">
           <span className="hint">$</span>
           <NumberInput value={value} onChange={onValue} min={0} step={0.5} />
-          <span className="hint">per day (UTC)</span>
+          <span className="hint">{t('per day (UTC)')}</span>
         </div>
       ) : <span className="hint">{fallback}</span>}
     </div>
@@ -261,7 +262,7 @@ function LimitField({ label, hint, on, value, onToggle, onValue, fallback }: {
 function GroupPicker({ groups, value, onChange, locked }: {
   groups: GroupDto[]; value: number[]; onChange: (v: number[]) => void; locked: Map<number, string[]>;
 }) {
-  if (!groups.length) return <p className="hint">No account groups defined. Ungrouped accounts are open to everyone with pool access.</p>;
+  if (!groups.length) return <p className="hint">{t('No account groups. Ungrouped accounts are open to anyone with pool access.')}</p>;
   return (
     <div className="pick-list">
       {groups.map((g) => {
@@ -271,7 +272,7 @@ function GroupPicker({ groups, value, onChange, locked }: {
             {from
               ? <span className="check-locked"><Check checked onChange={() => {}} label={`${g.name} (${g.accountCount})`} /></span>
               : <Check checked={value.includes(g.id)} onChange={(on) => onChange(on ? [...value, g.id] : value.filter((x) => x !== g.id))} label={`${g.name} (${g.accountCount})`} />}
-            {from && <span className="perm-src">from {from.join(', ')}</span>}
+            {from && <span className="perm-src">{t('from {source}', { source: from.join(', ') })}</span>}
           </div>
         );
       })}
@@ -303,10 +304,10 @@ export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | nul
   const selfId = role?.id ?? -1;
   const byId = useMemo(() => new Map(ctx.roles.map((r) => [r.id, toNode(r)])), [ctx.roles]);
   const others = ctx.roles.filter((r) => r.id !== selfId);
-  const draft: RoleNode = { id: selfId, name: name || '(this role)', rank, permissions: perms, parents, allGroups, groups, limits: NO_LIMITS };
+  const draft: RoleNode = { id: selfId, name: name || t('(this role)'), rank, permissions: perms, parents, allGroups, groups, limits: NO_LIMITS };
   const inherited = inheritedByRole(draft, ctx.roles);
   const lockedPerms = new Map([...inherited.permissions].map(([p, from]) => [p, [from]]));
-  const shownLocked = isSystem ? new Map([...lockedPerms, ['ADMIN', ['system role']]]) : lockedPerms;
+  const shownLocked = isSystem ? new Map([...lockedPerms, ['ADMIN', [t('system role')]]]) : lockedPerms;
   const lockedGroups = new Map([...inherited.groups].map(([g, from]) => [g, [from]]));
 
   async function save() {
@@ -324,55 +325,55 @@ export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | nul
     } catch (e: any) { setErr(e.message); setBusy(false); }
   }
   async function del() {
-    if (!role || !confirm(`Delete role ${role.name}? Users holding it lose what it grants.`)) return;
+    if (!role || !confirm(t('Delete role {name}? Its users lose what it grants.', { name: role.name }))) return;
     try { await api.deleteRole(role.id); onSaved(); } catch (e: any) { setErr(e.message); }
   }
 
   const steps: WizardStep[] = [
     {
-      key: 'general', title: 'General', invalid: name.trim() ? null : 'Name is required',
+      key: 'general', title: t('General'), invalid: name.trim() ? null : t('Name is required'),
       content: (
         <>
-          <label className="field"><span>Name{isSystem && <span className="hint"> · system role, can't be renamed</span>}</span>
+          <label className="field"><span>{t('Name')}{isSystem && <span className="hint"> · {t("system role, can't be renamed")}</span>}</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoFocus={isNew} disabled={isSystem} /></label>
-          <label className="field"><span>Description</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this role is for" /></label>
+          <label className="field"><span>{t('Description')}</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('What this role is for')} /></label>
           <div className="field">
-            <span>Rank</span>
-            <div className="row"><NumberInput value={rank} onChange={setRank} min={-1000} max={1000} allowNegative /><span className="hint">When a user has several roles, the highest-ranked one that sets a limit supplies it.</span></div>
+            <span>{t('Rank')}</span>
+            <div className="row"><NumberInput value={rank} onChange={setRank} min={-1000} max={1000} allowNegative /><span className="hint">{t('With several roles, the highest-ranked one that sets a limit wins.')}</span></div>
           </div>
           <div className="field">
-            <span>Inherits from</span>
-            {others.length === 0 ? <p className="hint">No other roles yet.</p> : (
+            <span>{t('Inherits from')}</span>
+            {others.length === 0 ? <p className="hint">{t('No other roles yet.')}</p> : (
               <div className="pick-list">
                 {[...others].sort(byRank).map((r) => {
                   const cyc = wouldCycle(selfId, r.id, byId);
                   return (
-                    <div key={r.id} className={`pick-row${cyc ? ' locked' : ''}`} title={cyc ? `${r.name} already inherits from this role` : undefined}>
+                    <div key={r.id} className={`pick-row${cyc ? ' locked' : ''}`} title={cyc ? t('{name} already inherits from this role', { name: r.name }) : undefined}>
                       {cyc ? <span className="check-locked"><Check checked={false} onChange={() => {}} label={r.name} /></span>
                         : <Check checked={parents.includes(r.id)} onChange={(on) => setParents(on ? [...parents, r.id] : parents.filter((x) => x !== r.id))} label={r.name} />}
-                      <span className="hint">rank {r.rank ?? 0}{cyc ? ' · would loop' : ''}</span>
+                      <span className="hint">{cyc ? t('rank {n} · would loop', { n: r.rank ?? 0 }) : t('rank {n}', { n: r.rank ?? 0 })}</span>
                     </div>
                   );
                 })}
               </div>
             )}
           </div>
-          {isSystem ? <p className="hint">System role — can't be deleted.</p>
-            : !isNew && <div className="danger-zone"><button type="button" className="sm danger" onClick={del}>Delete role</button></div>}
+          {isSystem ? <p className="hint">{t("System role, can't be deleted.")}</p>
+            : !isNew && <div className="danger-zone"><button type="button" className="sm danger" onClick={del}>{t('Delete role')}</button></div>}
         </>
       ),
     },
     {
-      key: 'perms', title: 'Permissions', hint: 'Inherited permissions are locked; change them on the parent role.',
+      key: 'perms', title: t('Permissions'), hint: t('Inherited ones are locked; change them on the parent role.'),
       content: <PermissionEditor catalog={ctx.catalog} categories={ctx.categories} value={perms} onChange={setPerms} locked={shownLocked} />,
     },
     {
-      key: 'pools', title: 'Pools', hint: 'Which account groups this role may route through. Ungrouped accounts are always in reach; the shared pool itself needs the Shared pool permission.',
+      key: 'pools', title: t('Pools'), hint: t('Account groups this role can use. Ungrouped accounts are always available; the shared pool needs the Shared pool permission.'),
       content: (
         <>
           <div className="limit-field">
-            <div className="limit-head"><span><b>All account groups</b> <span className="hint">· every group, present and future</span></span>
-              {inherited.allGroupsFrom ? <span className="perm-src">from {inherited.allGroupsFrom}</span> : <Switch checked={allGroups} onChange={setAllGroups} />}
+            <div className="limit-head"><span><b>{t('All account groups')}</b> <span className="hint">· {t('including future ones')}</span></span>
+              {inherited.allGroupsFrom ? <span className="perm-src">{t('from {source}', { source: inherited.allGroupsFrom })}</span> : <Switch checked={allGroups} onChange={setAllGroups} />}
             </div>
           </div>
           {!(allGroups || inherited.allGroupsFrom) && <GroupPicker groups={ctx.groups} value={groups} onChange={setGroups} locked={lockedGroups} />}
@@ -380,7 +381,7 @@ export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | nul
       ),
     },
     {
-      key: 'limits', title: 'Spending limits', hint: 'Daily USD on the shared pool: a total plus one per datapath. Off = this role sets none, so a parent\'s applies (or none).',
+      key: 'limits', title: t('Spending limits'), hint: t("Daily USD on the shared pool. Off: this role sets none, so a parent's applies."),
       content: (
         <>
           {LIMIT_KINDS.map(({ key, label, hint }) => {
@@ -388,7 +389,7 @@ export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | nul
             return (
               <LimitField key={key} label={label} hint={hint} on={limOn[key]} value={limVal[key]}
                 onToggle={(v) => setLimOn({ ...limOn, [key]: v })} onValue={(v) => setLimVal({ ...limVal, [key]: v })}
-                fallback={inh ? `Inherits ${fmtUsd(inh.value)}/day from ${inh.from}` : 'No limit from this role'} />
+                fallback={inh ? t('Inherits {amount}/day from {role}', { amount: fmtUsd(inh.value), role: inh.from }) : t('No limit from this role')} />
             );
           })}
         </>
@@ -397,8 +398,8 @@ export function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | nul
   ];
 
   return (
-    <Modal title={isNew ? 'New role' : `Role · ${role!.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel={isNew ? 'Create role' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} error={err} />
+    <Modal title={isNew ? t('New role') : t('Role · {name}', { name: role!.name })} onClose={onClose} width={640}>
+      <Wizard steps={steps} finishLabel={isNew ? t('Create role') : t('Save')} busy={busy} onFinish={save} onCancel={onClose} error={err} />
     </Modal>
   );
 }
@@ -463,18 +464,18 @@ export function UserModal({ user, ctx, meId, onClose, onSaved }: {
   const sortedRoles = [...ctx.roles].sort(byRank);
   const steps: WizardStep[] = [
     {
-      key: 'general', title: 'General',
-      invalid: !username.trim() ? 'Username is required' : isNew && !password ? 'Password is required' : null,
+      key: 'general', title: t('General'),
+      invalid: !username.trim() ? t('Username is required') : isNew && !password ? t('Password is required') : null,
       content: (
         <>
-          <label className="field"><span>Username</span><input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={isNew} autoComplete="off" /></label>
-          <label className="field"><span>{isNew ? 'Password' : 'New password'} {!isNew && <span className="hint">· leave blank to keep; setting one signs the user out everywhere</span>}</span>
+          <label className="field"><span>{t('Username')}</span><input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus={isNew} autoComplete="off" /></label>
+          <label className="field"><span>{isNew ? t('Password') : t('New password')} {!isNew && <span className="hint">· {t('blank keeps it; a new one signs the user out everywhere')}</span>}</span>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></label>
-          <label className="field"><span>Email <span className="hint">· optional; links a first SSO sign-in with this verified email (if enabled)</span></span>
+          <label className="field"><span>{t('Email')} <span className="hint">· {t('optional; links the first SSO sign-in by verified email, if enabled')}</span></span>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           {!isNew && (
             <div className="limit-field">
-              <div className="limit-head"><span><b>Enabled</b> <span className="hint">· off blocks sign-in and every token at once</span></span>
+              <div className="limit-head"><span><b>{t('Enabled')}</b> <span className="hint">· {t('off blocks sign-in and all tokens')}</span></span>
                 <Switch checked={enabled} onChange={setEnabled} /></div>
             </div>
           )}
@@ -482,47 +483,47 @@ export function UserModal({ user, ctx, meId, onClose, onSaved }: {
       ),
     },
     {
-      key: 'roles', title: 'Roles', hint: 'Ordered by rank. Permissions and pools add up; each limit comes from the highest-ranked role that sets it.',
+      key: 'roles', title: t('Roles'), hint: t('By rank. Permissions and pools add up; each limit comes from the highest-ranked role that sets it.'),
       content: (
         <>
-          {sortedRoles.length === 0 ? <p className="hint">No roles defined.</p> : (
+          {sortedRoles.length === 0 ? <p className="hint">{t('No roles yet.')}</p> : (
             <div className="pick-list">
               {sortedRoles.map((r) => (
                 <div key={r.id} className="pick-row">
                   <Check checked={selRoles.includes(r.name)} onChange={(on) => setSelRoles(on ? [...selRoles, r.name] : selRoles.filter((x) => x !== r.name))}
                     label={<><b>{r.name}</b>{r.description && <span className="hint"> · {r.description}</span>}</>} />
-                  <span className="hint">rank {r.rank ?? 0}</span>
+                  <span className="hint">{t('rank {n}', { n: r.rank ?? 0 })}</span>
                 </div>
               ))}
             </div>
           )}
           <div className="limit-summary">
             {LIMIT_KINDS.map(({ key, label }) => (
-              <div key={key}><span className="hint">{label}</span><span>{describeLimit(rolesOnly.limits[key], fmtUsd)}</span></div>
+              <div key={key}><span className="hint">{t(label)}</span><span>{describeLimit(rolesOnly.limits[key], fmtUsd)}</span></div>
             ))}
           </div>
         </>
       ),
     },
     {
-      key: 'perms', title: 'Extra permissions', hint: 'On top of the roles. Permissions a role grants are locked here.',
+      key: 'perms', title: t('Extra permissions'), hint: t('Added to the roles. Role permissions are locked.'),
       content: <PermissionEditor catalog={ctx.catalog} categories={ctx.categories} value={extra} onChange={setExtra} locked={rolesOnly.fromRoles} />,
     },
     {
-      key: 'pools', title: 'Pools',
-      hint: 'Extra account groups on top of the roles\'. Ungrouped accounts are always in reach.',
+      key: 'pools', title: t('Pools'),
+      hint: t('Extra account groups on top of the roles. Ungrouped accounts are always available.'),
       content: access.allGroupsSource
-        ? <p className="hint"><span className="badge accent">all groups</span> from {access.allGroupsSource} — every account group is in reach.</p>
+        ? <p className="hint"><span className="badge accent">{t('all groups')}</span> {t('from {source}: every account group is available.', { source: access.allGroupsSource === 'individual' ? t('individual') : access.allGroupsSource })}</p>
         : <GroupPicker groups={ctx.groups} value={selGroups} onChange={setSelGroups} locked={rolesOnly.groupsFromRoles} />,
     },
     {
-      key: 'limits', title: 'Individual limits', hint: 'An individual limit overrides the roles. Off = the roles decide.',
+      key: 'limits', title: t('Individual limits'), hint: t('Overrides the roles. Off: the roles decide.'),
       content: (
         <>
           {LIMIT_KINDS.map(({ key, label, hint }) => (
             <LimitField key={key} label={label} hint={hint} on={limOn[key]} value={limVal[key]}
               onToggle={(v) => setLimOn({ ...limOn, [key]: v })} onValue={(v) => setLimVal({ ...limVal, [key]: v })}
-              fallback={`Effective: ${describeLimit(rolesOnly.limits[key], fmtUsd)}`} />
+              fallback={t('Effective: {limit}', { limit: describeLimit(rolesOnly.limits[key], fmtUsd) })} />
           ))}
         </>
       ),
@@ -531,32 +532,32 @@ export function UserModal({ user, ctx, meId, onClose, onSaved }: {
   if (!isNew) {
     const u = user!;
     steps.push({
-      key: 'actions', title: 'Actions',
+      key: 'actions', title: t('Actions'),
       content: (
         <div className="action-list">
-          <div><span><b>Statistics</b><span className="hint">Spend, tokens and requests of this user.</span></span>
-            <button type="button" className="sm ghost" onClick={() => navigate(`/user-stats/${u.id}`)}>Open stats</button></div>
-          <div><span><b>Personal accounts</b><span className="hint">View and edit the accounts this user added.</span></span>
-            <button type="button" className="sm ghost" onClick={() => setAccountsOpen(true)}>Manage</button></div>
-          <div><span><b>Reset statistics</b><span className="hint">Clears their usage history, including today's spend.</span></span>
-            <button type="button" className="sm ghost" onClick={() => { if (confirm(`Reset ${u.username}'s statistics?`)) act(async () => alert((await api.resetUserStats(u.id)).message)); }}>Reset</button></div>
-          {u.ssoLinked && <div><span><b>Unlink SSO</b><span className="hint">Their next SSO sign-in goes through the linking rules again.</span></span>
-            <button type="button" className="sm ghost" onClick={() => { if (confirm(`Unlink ${u.username}'s SSO identity?`)) act(() => api.unlinkUserSso(u.id), true); }}>Unlink</button></div>}
-          {u.id !== meId && u.enabled && <div><span><b>Offboard</b><span className="hint">Disable, sign out everywhere and delete every proxy and routing token.</span></span>
+          <div><span><b>{t('Statistics')}</b><span className="hint">{t('Spend, tokens and requests.')}</span></span>
+            <button type="button" className="sm ghost" onClick={() => navigate(`/user-stats/${u.id}`)}>{t('Open stats')}</button></div>
+          <div><span><b>{t('Personal accounts')}</b><span className="hint">{t('Accounts this user added.')}</span></span>
+            <button type="button" className="sm ghost" onClick={() => setAccountsOpen(true)}>{t('Manage')}</button></div>
+          <div><span><b>{t('Reset statistics')}</b><span className="hint">{t("Clears their history, including today's spend.")}</span></span>
+            <button type="button" className="sm ghost" onClick={() => { if (confirm(t("Reset {name}'s statistics?", { name: u.username }))) act(async () => alert((await api.resetUserStats(u.id)).message)); }}>{t('Reset')}</button></div>
+          {u.ssoLinked && <div><span><b>{t('Unlink SSO')}</b><span className="hint">{t('The next SSO sign-in goes through linking again.')}</span></span>
+            <button type="button" className="sm ghost" onClick={() => { if (confirm(t("Unlink {name}'s SSO identity?", { name: u.username }))) act(() => api.unlinkUserSso(u.id), true); }}>{t('Unlink')}</button></div>}
+          {u.id !== meId && u.enabled && <div><span><b>{t('Offboard')}</b><span className="hint">{t('Disable, sign out and delete all tokens.')}</span></span>
             <button type="button" className="sm danger" onClick={() => {
-              if (confirm(`Offboard ${u.username}? This disables the user, signs them out everywhere and permanently revokes all their tokens.`))
-                act(async () => { const r = await api.offboardUser(u.id); alert(`Offboarded: ${r.proxyTokensRevoked} proxy and ${r.routingTokensRevoked} routing tokens revoked.`); }, true);
-            }}>Offboard</button></div>}
-          {u.id !== meId && <div><span><b>Delete user</b><span className="hint">Removes the user, their tokens and personal accounts.</span></span>
-            <button type="button" className="sm danger" onClick={() => { if (confirm(`Delete ${u.username}?`)) act(() => api.deleteUser(u.id), true); }}>Delete</button></div>}
+              if (confirm(t('Offboard {name}? This disables them, signs them out and deletes all their tokens.', { name: u.username })))
+                act(async () => { const r = await api.offboardUser(u.id); alert(t('Offboarded: {proxy} proxy and {routing} routing tokens revoked.', { proxy: r.proxyTokensRevoked, routing: r.routingTokensRevoked })); }, true);
+            }}>{t('Offboard')}</button></div>}
+          {u.id !== meId && <div><span><b>{t('Delete user')}</b><span className="hint">{t('Removes the user, their tokens and personal accounts.')}</span></span>
+            <button type="button" className="sm danger" onClick={() => { if (confirm(t('Delete {name}?', { name: u.username }))) act(() => api.deleteUser(u.id), true); }}>{t('Delete')}</button></div>}
         </div>
       ),
     });
   }
 
   return (
-    <Modal title={isNew ? 'New user' : `User · ${user!.username}`} onClose={onClose} width={680}>
-      <Wizard steps={steps} finishLabel={isNew ? 'Create user' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} error={err} />
+    <Modal title={isNew ? t('New user') : t('User · {name}', { name: user!.username })} onClose={onClose} width={680}>
+      <Wizard steps={steps} finishLabel={isNew ? t('Create user') : t('Save')} busy={busy} onFinish={save} onCancel={onClose} error={err} />
       {accountsOpen && user && <UserAccountsModal user={user} onClose={() => setAccountsOpen(false)} />}
     </Modal>
   );
@@ -581,31 +582,31 @@ function UserAccountsModal({ user, onClose }: { user: UserDto; onClose: () => vo
   });
 
   return (
-    <Modal title={`${user.username} · personal accounts`} onClose={onClose} width={640}
-      footer={<button className="ghost" onClick={onClose}>Close</button>}>
+    <Modal title={t('{name} · personal accounts', { name: user.username })} onClose={onClose} width={640}
+      footer={<button className="ghost" onClick={onClose}>{t('Close')}</button>}>
       {err && <div className="err">{err}</div>}
       {!stats ? <SkeletonTable rows={3} cols={5} />
-        : stats.accounts.length === 0 ? <p className="hint">This user has no personal accounts.</p> : (
+        : stats.accounts.length === 0 ? <p className="hint">{t('This user has no personal accounts.')}</p> : (
           <div className="tablewrap">
             <table>
-              <thead><tr><SortTh k="prio" sort={sort} className="num">Prio</SortTh><SortTh k="name" sort={sort}>Name</SortTh>
-                <SortTh k="type" sort={sort}>Type</SortTh><SortTh k="five" sort={sort} className="num">5h</SortTh>
-                <SortTh k="weekly" sort={sort} className="num">Weekly</SortTh><SortTh k="cost" sort={sort} className="num">Cost</SortTh>
-                <th>On</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><SortTh k="prio" sort={sort} className="num">{t('Prio')}</SortTh><SortTh k="name" sort={sort}>{t('Name')}</SortTh>
+                <SortTh k="type" sort={sort}>{t('Type')}</SortTh><SortTh k="five" sort={sort} className="num">5h</SortTh>
+                <SortTh k="weekly" sort={sort} className="num">{t('Weekly')}</SortTh><SortTh k="cost" sort={sort} className="num">{t('Cost')}</SortTh>
+                <th>{t('On')}</th><th><span className="sr-only">{t('Actions')}</span></th></tr></thead>
               <tbody>
                 {sort.rows.map((a) => (
                   <tr key={a.id}>
                     <td className="num">{a.priority}</td>
                     <td><b>{a.name}</b></td>
                     <td><span className="badge muted">{a.type.toLowerCase()}</span></td>
-                    <td className="num">{a.type === 'API_KEY' ? <span className="hint">n/a</span> : pct(a.fiveHour?.usageFraction)}</td>
-                    <td className="num">{a.type === 'API_KEY' ? <span className="hint">n/a</span> : pct(a.weekly?.usageFraction)}</td>
+                    <td className="num">{a.type === 'API_KEY' ? <span className="hint">{t('n/a')}</span> : pct(a.fiveHour?.usageFraction)}</td>
+                    <td className="num">{a.type === 'API_KEY' ? <span className="hint">{t('n/a')}</span> : pct(a.weekly?.usageFraction)}</td>
                     <td className="num">{fmtUsd(a.totalCost)}</td>
                     <td><Switch checked={a.enabled} onChange={(v) => toggle(a, v)} /></td>
                     <td>
                       <div className="row">
                         <ShareControl a={a} onShare={(u) => share(a, u)} />
-                        <button className="sm" onClick={() => setEditing(a)}>Edit</button>
+                        <button className="sm" onClick={() => setEditing(a)}>{t('Edit')}</button>
                       </div>
                     </td>
                   </tr>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatModelDto } from '../api';
 import { Icon } from '../ui';
+import { t } from '../i18n';
 
 /**
  * Model picker for the composer: a small trigger beside Send, opening a menu upward.
@@ -39,8 +40,8 @@ export function ModelPicker({ models, value, onChange, disabled }: {
         type="button" className={'modelpick-btn' + (open ? ' open' : '')} disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox" aria-expanded={open}
-        aria-label={`Model: ${current?.label ?? value}`}
-        title={`Model: ${current?.label ?? value}`}
+        aria-label={t('Model: {name}', { name: current?.label ?? value })}
+        title={t('Model: {name}', { name: current?.label ?? value })}
       >
         <Icon name="model" size={15} />
         <span className="lbl">{current?.label ?? value}</span>
@@ -60,7 +61,7 @@ export function ModelPicker({ models, value, onChange, disabled }: {
               {m.id === value && <span className="tick">✓</span>}
             </button>
           ))}
-          {models.length === 0 && <div className="modelpick-item empty">No models available</div>}
+          {models.length === 0 && <div className="modelpick-item empty">{t('No models available')}</div>}
         </div>
       )}
     </div>

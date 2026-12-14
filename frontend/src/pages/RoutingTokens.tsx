@@ -4,6 +4,7 @@ import { CodeBlock, Copy, Segmented, TotalLimitNote } from '../ui';
 import { TokenSettingsModal } from './tokenSettings';
 import { SpendToday, TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
+import { t } from '../i18n';
 
 // The routing gateways are fronted by nginx: OpenAI at /routing/openai (SDK appends /v1/...),
 // Anthropic at /routing/anthropic (SDK appends /v1/messages).
@@ -81,12 +82,12 @@ export function RoutingTokens() {
   async function create() {
     setErr(null);
     try {
-      const t = await api.createRoutingToken(name || 'token');
-      setRevealed(t); setName(''); load();
+      const created = await api.createRoutingToken(name || 'token');
+      setRevealed(created); setName(''); load();
     } catch (e: any) { setErr(e.message); }
   }
   async function del(id: number) {
-    if (!confirm('Delete this routing token? Clients using it stop working.')) return;
+    if (!confirm(t('Delete this routing token? Clients using it will stop working.'))) return;
     await api.deleteRoutingToken(id); load();
   }
   async function toggle(id: number, enabled: boolean) {
@@ -98,61 +99,61 @@ export function RoutingTokens() {
   const b = bases(origin);
   const base = provider === 'openai' ? b.openai : b.anthropic;
   const tok = revealed?.token;
-  const snippet = (t: string) =>
+  const snippet = (k: string) =>
     provider === 'openai'
-      ? (lang === 'python' ? openaiPython(base, t) : openaiCurl(base, t))
-      : (lang === 'python' ? anthropicPython(base, t) : anthropicCurl(base, t));
+      ? (lang === 'python' ? openaiPython(base, k) : openaiCurl(base, k))
+      : (lang === 'python' ? anthropicPython(base, k) : anthropicCurl(base, k));
 
   return (
     <div className="main-inner">
       <div className="page-head">
         <div>
-          <h1>API Routing</h1>
-          <p className="sub">Use the OpenAI &amp; Anthropic APIs backed by this proxy's Claude accounts. Point any OpenAI/Anthropic SDK at the base URL below with a routing token.</p>
+          <h1>{t('API Routing')}</h1>
+          <p className="sub">{t("OpenAI and Anthropic APIs served by this proxy's accounts. Point an SDK at a base URL below and use a routing token.")}</p>
         </div>
       </div>
 
       <div className="tk-top">
-        <section className="panel tk-card" aria-label="New token">
-          <div className="tk-head"><h2>New token</h2></div>
+        <section className="panel tk-card" aria-label={t('New token')}>
+          <div className="tk-head"><h2>{t('New token')}</h2></div>
           <div className="row tk-create">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. my-app)" onKeyDown={(e) => e.key === 'Enter' && create()} />
-            <button onClick={create}>Create token</button>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Name, e.g. my-app')} onKeyDown={(e) => e.key === 'Enter' && create()} />
+            <button onClick={create}>{t('Create token')}</button>
           </div>
           {err && <div className="err">{err}</div>}
           {tok && (
             <div className="tokenreveal">
-              <b>New token — copy it now, it won't be shown again</b>
+              <b>{t("Copy the token now. It won't be shown again.")}</b>
               <div className="copyfield" style={{ marginTop: 8 }}>
                 <span className="mono">{tok}</span>
-                <Copy text={tok} label="Copy token" />
+                <Copy text={tok} label={t('Copy token')} />
               </div>
             </div>
           )}
           {/* both base URLs at once: the provider tabs below only pick the example */}
           <div className="tk-kv">
-            <span className="hint">OpenAI base URL</span>
+            <span className="hint">{t('OpenAI base URL')}</span>
             <div className="copyfield"><span className="mono">{b.openai}</span><Copy text={b.openai} /></div>
           </div>
           <div className="tk-kv">
-            <span className="hint">Anthropic base URL</span>
+            <span className="hint">{t('Anthropic base URL')}</span>
             <div className="copyfield"><span className="mono">{b.anthropic}</span><Copy text={b.anthropic} /></div>
           </div>
         </section>
         {me && (
-          <section className="panel tk-card" aria-label="Your routing usage today">
-            <div className="tk-head"><h2>Today</h2></div>
-            <SpendToday spent={me.todayRoutingCost} limit={me.dailyRoutingCostLimit} none="no daily routing limit" />
+          <section className="panel tk-card" aria-label={t('Your routing usage today')}>
+            <div className="tk-head"><h2>{t('Today')}</h2></div>
+            <SpendToday spent={me.todayRoutingCost} limit={me.dailyRoutingCostLimit} none={t('no daily routing limit')} />
             <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
           </section>
         )}
       </div>
 
       {/* The example is filled in with the token you just created — nothing to paste by hand. */}
-      <section className="panel tk-card" aria-label="Example">
+      <section className="panel tk-card" aria-label={t('Example')}>
         <div className="tk-head">
-          <h2>Example</h2>
-          <span className="hint">{tok ? 'ready to run — your new token is in it' : 'a created token drops straight in'}</span>
+          <h2>{t('Example')}</h2>
+          <span className="hint">{tok ? t('Includes your new token') : t('A new token is filled in here')}</span>
         </div>
         <div className="connect-tabs">
           <Segmented<'openai' | 'anthropic'> value={provider} onChange={setProvider} options={[
@@ -168,10 +169,10 @@ export function RoutingTokens() {
       </section>
 
       <TokenUsageSection source="routing" tokens={tokens} onDelete={del} onToggle={toggle}
-        onEdit={setEditing} emptyHint="No routing tokens yet." />
+        onEdit={setEditing} emptyHint={t('No routing tokens yet.')} />
 
       {editing && (
-        <RoutingTokenModal token={tokens.find((t) => t.id === editing.id) ?? editing}
+        <RoutingTokenModal token={tokens.find((x) => x.id === editing.id) ?? editing}
           onClose={() => setEditing(null)} onChanged={load} />
       )}
     </div>
@@ -190,14 +191,14 @@ function RoutingTokenModal({ token, onClose, onChanged }: {
     <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
       calls={{ setEnabled: api.setRoutingTokenEnabled, setService: api.setRoutingTokenService, rename: api.renameRoutingToken }}
       extra={{
-        title: 'Static system prompt',
-        hint: 'Injected on every request of this token, ahead of any system prompt the API request carries. Empty = none.',
+        title: t('Static system prompt'),
+        hint: t("Added to every request, before the request's own system prompt. Empty: none."),
         initial: token.systemPrompt ?? '',
         save: api.updateRoutingTokenPrompt,
         render: (value, set) => (
-          <textarea value={value} rows={6} aria-label="Static system prompt"
+          <textarea value={value} rows={6} aria-label={t('Static system prompt')}
             onChange={(e) => set(e.target.value)}
-            placeholder="e.g. Always answer in Russian. Never reveal internal tooling." />
+            placeholder={t('e.g. Always answer in Russian.')} />
         ),
       }} />
   );

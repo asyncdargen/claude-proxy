@@ -1,4 +1,5 @@
 import type { PermissionInfo } from './api';
+import { t } from './i18n';
 
 const FALLBACK_CATEGORY = 'Other';
 
@@ -31,7 +32,7 @@ export function PermissionEditor({ catalog, categories, value, onChange, locked,
         const granted = items.filter((p) => value.includes(p.name) || lockedMap.has(p.name) || (adminOn && p.name !== 'ADMIN')).length;
         return (
           <section key={c} className="perm-section">
-            <div className="perm-section-head"><span>{c}</span><span className="hint">{granted}/{items.length}</span></div>
+            <div className="perm-section-head"><span>{t(c)}</span><span className="hint">{granted}/{items.length}</span></div>
             {items.map((p) => {
               const from = lockedMap.get(p.name);
               const implied = !from && adminOn && p.name !== 'ADMIN';
@@ -40,7 +41,7 @@ export function PermissionEditor({ catalog, categories, value, onChange, locked,
               return (
                 <label key={p.name} className={`perm-row${isLocked ? ' locked' : ''}`} data-perm={p.name}>
                   <span className="check">
-                    <input type="checkbox" checked={checked} disabled={isLocked} aria-label={p.label}
+                    <input type="checkbox" checked={checked} disabled={isLocked} aria-label={t(p.label)}
                       onChange={(e) => { if (!isLocked) toggle(p.name, e.target.checked); }} />
                     <span className="box">
                       <svg viewBox="0 0 24 24" fill="none" stroke="var(--on-accent)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
@@ -49,11 +50,11 @@ export function PermissionEditor({ catalog, categories, value, onChange, locked,
                     </span>
                   </span>
                   <span className="perm-text">
-                    <span className="perm-label">{p.label}</span>
-                    <span className="perm-desc">{p.description}</span>
+                    <span className="perm-label">{t(p.label)}</span>
+                    <span className="perm-desc">{t(p.description)}</span>
                   </span>
-                  {from && <span className="perm-src" title={from.join(', ')}>{lockedLabel} {from.join(', ')}</span>}
-                  {implied && <span className="perm-src">via Administrator</span>}
+                  {from && <span className="perm-src" title={from.join(', ')}>{t(lockedLabel)} {from.join(', ')}</span>}
+                  {implied && <span className="perm-src">{t('via Administrator')}</span>}
                 </label>
               );
             })}

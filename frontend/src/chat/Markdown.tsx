@@ -1,5 +1,6 @@
 import { Fragment, ReactNode, useMemo, useState } from 'react';
 import { highlight, langLabel } from './highlight';
+import { t } from '../i18n';
 
 /* ============================================================================
    Markdown renderer for assistant messages.
@@ -275,7 +276,7 @@ function CodeBlock({ code, lang, open }: { code: string; lang?: string; open: bo
     <div className={'md-pre' + (open ? ' streaming' : '')}>
       <div className="md-pre-head">
         <span className="lang">{langLabel(lang)}</span>
-        <button type="button" className="ghost sm" onClick={copy}>{copied ? '✓ Copied' : 'Copy'}</button>
+        <button type="button" className="ghost sm" onClick={copy}>{copied ? `✓ ${t('Copied')}` : t('Copy')}</button>
       </div>
       <pre><code>{tokens.map((t, i) => (
         t.cls ? <span key={i} className={`hl-${t.cls}`}>{t.text}</span> : <Fragment key={i}>{t.text}</Fragment>

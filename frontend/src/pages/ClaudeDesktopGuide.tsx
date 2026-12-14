@@ -4,7 +4,8 @@ import { useState } from 'react';
 import {
   DESKTOP_CONFIG_DIR, DESKTOP_CONFIG_DIR_FALLBACK_WINDOWS, desktopBaseUrl, desktopConfigJson, desktopQuick, desktopScript,
 } from '../claudeDesktop';
-import { CodeBlock, Copy, Modal, OsTabs, Segmented, useStoredOs } from '../ui';
+import { CodeBlock, Copy, Modal, OsTabs, Segmented, tNode, useStoredOs } from '../ui';
+import { t } from '../i18n';
 
 type Way = 'quick' | 'app' | 'script' | 'json';
 
@@ -41,35 +42,38 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
   const tok = token ?? '<your-proxy-token>';
   const url = desktopBaseUrl(base);
   const json = desktopConfigJson(base, tok);
-  const menu = os === 'mac' ? 'the menu bar' : 'the app menu (☰ top-left)';
+  const menu = os === 'mac' ? t('the menu bar') : t('the app menu (☰ top-left)');
+  const shell = os === 'windows' ? 'PowerShell' : t('a terminal');
+  const mono = (x: string) => <span className="mono">{x}</span>;
+  const dir = mono(DESKTOP_CONFIG_DIR[os]);
+  const python = os !== 'windows' ? tNode(' (needs {python3})', { python3: mono('python3') }) : null;
+  const noMeta = tNode('No {meta} yet? Do steps 1–2 of “In the app” once.', { meta: mono('_meta.json') });
 
   return (
-    <Modal title="Connect Claude Desktop" onClose={onClose} width={760}>
+    <Modal title={t('Connect Claude Desktop')} onClose={onClose} width={760}>
       <div className="desk-guide">
         <div className="connect-tabs">
           <OsTabs value={os} onChange={setOs} />
           <Segmented<Way> value={way} onChange={setWay} options={[
-            { value: 'quick', label: 'Quick install' },
-            { value: 'app', label: 'In the app' },
-            { value: 'script', label: 'Script' },
+            { value: 'quick', label: t('Quick install') },
+            { value: 'app', label: t('In the app') },
+            { value: 'script', label: t('Script') },
             { value: 'json', label: 'JSON' },
           ]} />
         </div>
         {!token && (
-          <p className="hint desk-note">Create a token first and it is filled in here; otherwise replace <span className="mono">&lt;your-proxy-token&gt;</span>.</p>
+          <p className="hint desk-note">{tNode('Create a token to fill it in here, or replace {placeholder}.', { placeholder: mono('<your-proxy-token>') })}</p>
         )}
         {os === 'linux' && (
-          <p className="hint desk-note">Claude Desktop has no official Linux build; community builds may keep their config elsewhere.</p>
+          <p className="hint desk-note">{t('Claude Desktop has no official Linux build. Community builds may keep their config elsewhere.')}</p>
         )}
 
         {way === 'quick' && (
           <>
             <p className="hint desk-note">
-              Quit Claude Desktop, then paste into {os === 'windows' ? 'PowerShell' : 'a terminal'}. It downloads this
-              proxy's installer, which writes the profile named by <span className="mono">appliedId</span> under{' '}
-              <span className="mono">{DESKTOP_CONFIG_DIR[os]}</span>
-              {os !== 'windows' && <> (needs <span className="mono">python3</span>)</>} and keeps a timestamped backup.
-              No <span className="mono">_meta.json</span> yet? Do steps 1–2 of “In the app” once.
+              {tNode('Quit Claude Desktop and paste this into {shell}. The installer writes the profile named by {appliedId} under {dir}{python} and keeps a timestamped backup.',
+                { shell, appliedId: mono('appliedId'), dir, python })}{' '}
+              {noMeta}
             </p>
             <CodeBlock text={desktopQuick(os, base, tok)} />
           </>
@@ -77,10 +81,10 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
 
         {way === 'app' && (
           <ol className="desk-steps">
-            <li><b>Help → Troubleshooting → Enable Developer Mode</b> in {menu}. The app restarts.</li>
-            <li><b>Developer → Configure Third-Party Inference</b> (once set up: profile menu → <b>Inference configuration</b>).</li>
+            <li>{tNode('{path} in {menu}. The app restarts.', { path: <b>Help → Troubleshooting → Enable Developer Mode</b>, menu })}</li>
+            <li>{tNode('{path} (later: profile menu → {item}).', { path: <b>Developer → Configure Third-Party Inference</b>, item: <b>Inference configuration</b> })}</li>
             <li>
-              Under <b>Connection</b>:
+              {tNode('Under {section}:', { section: <b>Connection</b> })}
               <table className="desk-fields">
                 <tbody>
                   <Field name="Inference provider" value="Gateway" />
@@ -90,21 +94,21 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
                   <Field name="Gateway auth scheme" value="bearer" />
                 </tbody>
               </table>
-              <span className="hint">The base URL ends at <span className="mono">/gateway</span> — no <span className="mono">/v1</span>, Desktop adds it.</span>
+              <span className="hint">{tNode('The base URL ends at {gateway}, without {v1}: Desktop adds it.', { gateway: mono('/gateway'), v1: mono('/v1') })}</span>
             </li>
-            <li><b>Test connection</b>, then <b>Models → Test model discovery</b> should list the models.</li>
+            <li>{tNode('{test}, then {discovery} should list the models.', { test: <b>Test connection</b>, discovery: <b>Models → Test model discovery</b> })}</li>
           </ol>
         )}
 
         {way === 'script' && (
           <>
             <p className="hint desk-note">
-              Quit Claude Desktop, then run in {os === 'windows' ? 'PowerShell' : 'a terminal'}. It writes the profile
-              named by <span className="mono">appliedId</span> in <span className="mono">_meta.json</span> under{' '}
-              <span className="mono">{DESKTOP_CONFIG_DIR[os]}</span>
-              {os === 'windows' && <> (or <span className="mono">{DESKTOP_CONFIG_DIR_FALLBACK_WINDOWS}</span>)</>}
-              {os !== 'windows' && <> (needs <span className="mono">python3</span>)</>}, keeping a timestamped backup.
-              No <span className="mono">_meta.json</span> yet? Do steps 1–2 of “In the app” once.
+              {tNode('Quit Claude Desktop and run this in {shell}. It writes the profile named by {appliedId} in {meta} under {dir}{alt}{python} and keeps a timestamped backup.',
+                {
+                  shell, appliedId: mono('appliedId'), meta: mono('_meta.json'), dir, python,
+                  alt: os === 'windows' ? tNode(' (or {dir})', { dir: mono(DESKTOP_CONFIG_DIR_FALLBACK_WINDOWS) }) : null,
+                })}{' '}
+              {noMeta}
             </p>
             <CodeBlock text={desktopScript(os, base, tok)} />
           </>
@@ -113,15 +117,14 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
         {way === 'json' && (
           <>
             <p className="hint desk-note">
-              The profile file in <span className="mono">{DESKTOP_CONFIG_DIR[os]}</span> — the one named by{' '}
-              <span className="mono">appliedId</span> in <span className="mono">_meta.json</span>.
+              {tNode('The profile file in {dir}, named by {appliedId} in {meta}.', { dir, appliedId: mono('appliedId'), meta: mono('_meta.json') })}
             </p>
             <CodeBlock text={json} />
-            <button type="button" className="ghost sm" onClick={() => download('claude-desktop-gateway.json', json)}>Download .json</button>
+            <button type="button" className="ghost sm" onClick={() => download('claude-desktop-gateway.json', json)}>{t('Download .json')}</button>
           </>
         )}
 
-        <p className="hint desk-foot">This config turns off Desktop's auto-updates and dictation — update Claude Desktop by hand.</p>
+        <p className="hint desk-foot">{t('This config turns off auto-updates and dictation. Update Claude Desktop by hand.')}</p>
       </div>
     </Modal>
   );

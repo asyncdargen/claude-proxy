@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, has, UserDto } from './api';
-import { Icon, IconButton, LangToggle, Modal, ThemeToggle } from './ui';
-import { useLang } from './i18n';
+import { Icon, IconButton, LangToggle, Modal, ThemeToggle, tNode } from './ui';
+import { t, useLang } from './i18n';
 import { SkeletonLine } from './Skeleton';
 import { Login } from './pages/Login';
 import { PageSkeleton } from './Skeleton';
@@ -155,7 +155,7 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
   // (/user-stats/5, opened from the Users list) belongs to the Users section
   const active = NAV.find((n) => location.pathname === n.path || location.pathname.startsWith(n.path + '/'))
     ?? (location.pathname.startsWith('/user-stats') ? NAV.find((n) => n.path === '/users') : undefined);
-  const activeLabel = active?.label ?? 'claude-proxy';
+  const activeLabel = active ? t(active.label) : 'claude-proxy';
   const landing = firstAllowedPath(user);
   // The chat owns its own scrolling and fills the viewport; the shell must not pad or scroll it.
   const isChat = location.pathname.startsWith('/chat');
@@ -175,10 +175,10 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
               key={n.path}
               to={n.path}
               className={({ isActive }) => 'navitem' + (isActive ? ' active' : '')}
-              title={collapsed ? n.label : undefined}
+              title={collapsed ? t(n.label) : undefined}
             >
               <Icon name={n.icon} />
-              <span className="label">{n.label}</span>
+              <span className="label">{t(n.label)}</span>
             </NavLink>
           ))}
         </nav>
@@ -187,29 +187,29 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
           <ThemeToggle />
           <LangToggle />
           {user.impersonating && (
-            <button className="sm viewas-btn returning" onClick={() => stopViewAs()} title="Return to admin">
-              <Icon name="users" size={15} /><span className="label">Return to admin</span>
+            <button className="sm viewas-btn returning" onClick={() => stopViewAs()} title={t('Return to admin')}>
+              <Icon name="users" size={15} /><span className="label">{t('Return to admin')}</span>
             </button>
           )}
           <div className="userbox">
-            {user.impersonating ? <>Viewing as <b>{user.username}</b></> : <>Signed in as <b>{user.username}</b></>}
+            {tNode(user.impersonating ? 'Viewing as {name}' : 'Signed in as {name}', { name: <b>{user.username}</b> })}
             <LiveIndicator />
           </div>
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title="Profile">
+            <button className="ghost sm settings-btn" onClick={() => setProfileOpen(true)} title={t('Profile')}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Icon name="mystats" size={15} /><span className="settings-label">Profile</span>
+                <Icon name="mystats" size={15} /><span className="settings-label">{t('Profile')}</span>
               </span>
             </button>
             <IconButton className="collapse-btn" icon={collapsed ? 'expand' : 'collapse'}
-              onClick={toggleCollapsed} label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} />
+              onClick={toggleCollapsed} label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')} />
           </div>
         </div>
       </aside>
 
       <div className="main">
         <header className="topbar">
-          <IconButton icon="menu" onClick={() => setDrawerOpen(true)} label="Open menu" />
+          <IconButton icon="menu" onClick={() => setDrawerOpen(true)} label={t('Open menu')} />
           <span className="tb-brand">{activeLabel}</span>
           <div className="right"><ThemeToggle /></div>
         </header>
@@ -265,7 +265,7 @@ function ProfileModal({ user, onClose, onSaved, onLogout }: { user: UserDto; onC
 
   async function save() {
     setErr(null); setOk(false);
-    if (wantsPassword && password !== confirm) { setErr('New passwords do not match'); return; }
+    if (wantsPassword && password !== confirm) { setErr(t('Passwords do not match')); return; }
     setBusy(true);
     try {
       const updated = await api.updateProfile({
@@ -279,35 +279,35 @@ function ProfileModal({ user, onClose, onSaved, onLogout }: { user: UserDto; onC
   }
 
   return (
-    <Modal title="Profile" onClose={onClose}
+    <Modal title={t('Profile')} onClose={onClose}
       footer={<>
         <button className="danger" onClick={onLogout}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Icon name="logout" size={15} />Log out</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><Icon name="logout" size={15} />{t('Log out')}</span>
         </button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
-          <button className="ghost" onClick={onClose}>Close</button>
-          <button disabled={!canSave} onClick={save}>{busy ? '…' : 'Save changes'}</button>
+          <button className="ghost" onClick={onClose}>{t('Close')}</button>
+          <button disabled={!canSave} onClick={save}>{busy ? '…' : t('Save')}</button>
         </div>
       </>}>
       {readOnly && <div className="hint" style={{ marginBottom: 12 }}>
-        Viewing as {user.username}: their username and password cannot be changed from here. Log out ends your own session.
+        {t("Read-only while viewing as {name}. Log out ends your own session.", { name: user.username })}
       </div>}
-      <label className="field"><span>Username</span>
+      <label className="field"><span>{t('Username')}</span>
         <input value={username} onChange={(e) => { setUsername(e.target.value); setOk(false); }} autoComplete="username" />
       </label>
-      <label className="field"><span>New password <span className="hint">· leave blank to keep</span></span>
+      <label className="field"><span>{t('New password')} <span className="hint">· {t('leave blank to keep')}</span></span>
         <input type="password" value={password} onChange={(e) => { setPassword(e.target.value); setOk(false); }} autoComplete="new-password" />
       </label>
       {wantsPassword && (
-        <label className="field"><span>Confirm new password</span>
+        <label className="field"><span>{t('Repeat new password')}</span>
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />
         </label>
       )}
-      <label className="field" style={{ marginBottom: 0 }}><span>Current password <span className="hint">· required to save</span></span>
+      <label className="field" style={{ marginBottom: 0 }}><span>{t('Current password')} <span className="hint">· {t('required')}</span></span>
         <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />
       </label>
       {err && <div className="err">{err}</div>}
-      {ok && <div className="hint" style={{ color: 'var(--ok)', marginTop: 8 }}>Saved.</div>}
+      {ok && <div className="hint" style={{ color: 'var(--ok)', marginTop: 8 }}>{t('Saved')}</div>}
     </Modal>
   );
 }

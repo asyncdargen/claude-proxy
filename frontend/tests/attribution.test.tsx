@@ -56,7 +56,7 @@ it('polls every 30 seconds, preserves manual periods, marks stale observations a
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('alert').textContent).toContain('temporarily unavailable');
-  expect(screen.getByRole('alert').textContent).toContain('Showing last successful data');
+  expect(screen.getByRole('alert').textContent).toContain('Showing last data');
   expect((screen.getByLabelText('5-hour period') as HTMLSelectElement).value).toBe('previous');
   expect(within(short).getByText('80%')).toBeTruthy();
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
@@ -81,7 +81,7 @@ it('cancels superseded requests and retries initial failures without losing a ne
   await act(async () => pending[2].resolve(new Response(JSON.stringify(payload()))));
   expect(screen.getByRole('region', { name: '5-hour window' })).toBeTruthy();
   await act(async () => pending[1].resolve(new Response(JSON.stringify({ generatedAt: new Date().toISOString(), accounts: [] }))));
-  expect(screen.queryByText('No shared accounts with quota windows.')).toBeNull();
+  expect(screen.queryByText('No shared accounts with windows.')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   view.unmount();
   expect(pending[2].signal?.aborted).toBe(true);
@@ -94,7 +94,7 @@ it('labels reset times explicitly and does not turn missing samples into a fabri
   render(<WindowAttributionBlock user={user} />);
   const short = await screen.findByRole('region', { name: '5-hour window' });
   expect(within(short).getByText('Reset unknown')).toBeTruthy();
-  expect(within(short).getByText('No measured timeline samples.')).toBeTruthy();
+  expect(within(short).getByText('No samples yet.')).toBeTruthy();
   expect(within(short).queryByRole('img')).toBeNull();
   expect(within(short).getByText('123.4567%')).toBeTruthy();
   const weekly = screen.getByRole('region', { name: 'Weekly window' });
@@ -111,7 +111,7 @@ it('starts measuring a responsive chart when delayed timeline samples arrive', a
   initial.accounts[0].windows[0].periods = [measuredPeriod({ points: [] })];
   const fetcher = serve(initial);
   render(<WindowAttributionBlock user={user} />);
-  await screen.findByText('No measured timeline samples.');
+  await screen.findByText('No samples yet.');
   fetcher.mockImplementationOnce(() => Promise.resolve(new Response(JSON.stringify(payload()))));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh attribution' }));
   const chart = await screen.findByRole('img', { name: '5-hour cumulative quota' });
@@ -164,7 +164,7 @@ it('shows exact quota totals, visible named estimates, separate periods and prov
   expect(screen.getByRole('option', { name: 'Shared · ANTHROPIC · #1' })).toBeTruthy();
   expect(screen.getByRole('option', { name: 'Shared · OPENAI · #2' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Attribution account'), { target: { value: '2' } });
-  expect(screen.getAllByText('No measured data for this window.')).toHaveLength(2);
+  expect(screen.getAllByText('No data for this window.')).toHaveLength(2);
   expect(screen.queryByText('0%')).toBeNull();
 });
 

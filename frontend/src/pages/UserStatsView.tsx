@@ -19,6 +19,7 @@ import { SkeletonChartRow, SkeletonControls, SkeletonStatsPage } from '../Skelet
 import {
   LimitEvent, LiveSessions, UsageEvent as LiveUsageEvent, useLiveRefetch, useLiveState, useLiveTopic,
 } from '../live';
+import { plural, t } from '../i18n';
 
 type SourceSel = 'all' | 'proxy' | 'routing' | 'chat';
 const SOURCE_OPTIONS: { value: SourceSel; label: string }[] = [
@@ -28,7 +29,7 @@ const SOURCE_OPTIONS: { value: SourceSel; label: string }[] = [
 
 export function sourceBadge(source: string) {
   const tone = source === 'routing' ? 'accent' : source === 'chat' ? 'active' : 'muted';
-  return <span className={`badge ${tone}`}>{source}</span>;
+  return <span className={`badge ${tone}`}>{t(source)}</span>;
 }
 
 export function UserStatsView({ userId, canReset, onResetDone }: {
@@ -159,8 +160,8 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
 
   async function reset() {
     if (!confirm(userId == null
-      ? 'Reset your own statistics? This cannot be undone.'
-      : 'Reset this user\'s statistics? This cannot be undone.')) return;
+      ? t('Reset your stats? This can\'t be undone.')
+      : t('Reset this user\'s stats? This can\'t be undone.'))) return;
     if (userId == null) await api.resetMyStats(); else await api.resetUserStats(userId);
     load(); loadCharts(); onResetDone?.();
   }
@@ -178,13 +179,13 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
     : tokens;
   const topEmpty: TokenKindSeries = isLive ? { input: zerosL, output: zerosL, cacheRead: zerosL, cacheWrite: zerosL } : emptyKinds;
   const topLabels = isLive ? liveLabels(liveData?.bucketSeconds) : {};
-  const unit = isLive ? bucketUnit(liveData?.bucketSeconds) : 'day';
+  const unit = isLive ? bucketUnit(liveData?.bucketSeconds) : t('day');
   const spendTotal = topCost.reduce((a, b) => a + b, 0);
   const tokenTopSrc: TokenKindSeries = topTokens
     ? (modelFilter === '' ? topTokens.total : (topTokens.perModel.find((m) => m.model === modelFilter) ?? topTokens.total))
     : topEmpty;
   const tokenTotal = sumKinds(tokenTopSrc);
-  const modelOptions = [{ value: '', label: 'All models' }, ...(topTokens?.models ?? []).map((m) => ({ value: m, label: m }))];
+  const modelOptions = [{ value: '', label: t('All models') }, ...(topTokens?.models ?? []).map((m) => ({ value: m, label: m }))];
   function toggleKind(k: string) {
     setHiddenKinds((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
   }
@@ -197,40 +198,40 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   const wNulls = wBuckets.map(() => null as number | null);
   const acctWin = windows?.perAccount.find((a) => a.accountId === selAcct);
   const hasAccounts = accountList.length > 0;
-  const srcHint = sourceSel === 'all' ? '' : ` · ${sourceSel}`;
+  const srcHint = sourceSel === 'all' ? '' : ` · ${t(sourceSel)}`;
   const activeProxy = sessions?.proxy ?? s.activeProxySessions;
   const activeRouting = sessions?.routing ?? s.activeRoutingSessions;
 
   return (
     <>
       <div className="section-head" style={{ marginTop: 0 }}>
-        <Segmented<SourceSel> value={sourceSel} onChange={setSourceSel} options={SOURCE_OPTIONS} />
-        {canReset && <button className="ghost" onClick={reset}>{userId == null ? 'Reset my stats' : 'Reset stats'}</button>}
+        <Segmented<SourceSel> value={sourceSel} onChange={setSourceSel} options={SOURCE_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))} />
+        {canReset && <button className="ghost" onClick={reset}>{userId == null ? t('Reset my stats') : t('Reset stats')}</button>}
       </div>
 
       <div className="cards" style={{ marginTop: 18 }}>
-        <div className="card"><div className="label">Spent today{srcHint}</div><div className="value">{fmtUsd(s.todayCost)}</div><div className="hint">{fmtUsd(s.totalCost)} all-time</div></div>
-        <div className="card" style={{ minWidth: 220 }}>
-          <div className="label">Daily limits</div>
+        <div className="card"><div className="label">{t('Spent today')}{srcHint}</div><div className="value">{fmtUsd(s.todayCost)}</div><div className="hint">{t('{v} all-time', { v: fmtUsd(s.totalCost) })}</div></div>
+        <div className="card">
+          <div className="label">{t('Daily limits')}</div>
           {/* the all-sources cap, only when one is set: it applies on top of the three below */}
-          {s.dailyTotalCostLimit != null && <LimitRow label="total (all sources)" used={s.totalTodayCost ?? 0} limit={s.dailyTotalCostLimit} />}
-          <LimitRow label="proxy" used={s.proxyTodayCost} limit={s.dailyCostLimit} />
-          <LimitRow label="routing" used={s.routingTodayCost} limit={s.dailyRoutingCostLimit} />
-          <LimitRow label="chat" used={s.chatTodayCost} limit={s.dailyChatCostLimit} />
+          {s.dailyTotalCostLimit != null && <LimitRow label={t('total (all sources)')} used={s.totalTodayCost ?? 0} limit={s.dailyTotalCostLimit} />}
+          <LimitRow label={t('proxy')} used={s.proxyTodayCost} limit={s.dailyCostLimit} />
+          <LimitRow label={t('routing')} used={s.routingTodayCost} limit={s.dailyRoutingCostLimit} />
+          <LimitRow label={t('chat')} used={s.chatTodayCost} limit={s.dailyChatCostLimit} />
           {/* the limit is enforced on UTC days, so spell out when it actually rolls over —
               the charts above are on local days and the two boundaries rarely coincide */}
-          <div className="hint" style={{ marginTop: 8 }}>resets in {fmtUntilUtcMidnight()} · 00:00 UTC</div>
+          <div className="hint" style={{ marginTop: 8 }}>{t('resets in {t} · 00:00 UTC', { t: fmtUntilUtcMidnight() })}</div>
         </div>
-        <div className="card"><div className="label">Requests today{srcHint}</div><div className="value">{s.todayRequests.toLocaleString()}</div><div className="hint">{s.totalRequests.toLocaleString()} all-time</div></div>
+        <div className="card"><div className="label">{t('Requests today')}{srcHint}</div><div className="value">{s.todayRequests.toLocaleString()}</div><div className="hint">{t('{v} all-time', { v: s.totalRequests.toLocaleString() })}</div></div>
         {/* in-flight right now, not a daily total — the source filter doesn't apply, both
             datapaths are always broken out and summed */}
         <div className="card">
-          <div className="label">Active sessions</div>
+          <div className="label">{t('Active sessions')}</div>
           <div className="value">{activeProxy + activeRouting}</div>
-          <div className="hint">{activeProxy} proxy · {activeRouting} routing</div>
-          <div className="hint">{activeProxy + activeRouting === 0 ? 'nothing streaming' : 'streaming from Claude now'}</div>
+          <div className="hint">{t('{p} proxy · {r} routing', { p: activeProxy, r: activeRouting })}</div>
+          <div className="hint">{activeProxy + activeRouting === 0 ? t('idle') : t('streaming now')}</div>
         </div>
-        <div className="card"><div className="label">Tokens today{srcHint}</div><div className="value" style={{ fontSize: 22 }}>{fmtTokens(s.todayClean)}</div><div className="hint">{fmtTokens(s.totalClean)} all-time</div></div>
+        <div className="card"><div className="label">{t('Tokens today')}{srcHint}</div><div className="value" style={{ fontSize: 22 }}>{fmtTokens(s.todayClean)}</div><div className="hint">{t('{v} all-time', { v: fmtTokens(s.totalClean) })}</div></div>
       </div>
 
       {!daily && (<><SkeletonControls /><SkeletonChartRow /></>)}
@@ -244,34 +245,34 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
           {/* row 1 — usage (Spend + Tokens); window is per personal account */}
           <div className="chart-row">
             <div className="panel">
-              <div className="chart-card-head"><span className="t">Spend per {unit}{srcHint}</span><span className="v">{fmtUsd(spendTotal)}</span></div>
+              <div className="chart-card-head"><span className="t">{t('Spend per {unit}', { unit })}{srcHint}</span><span className="v">{fmtUsd(spendTotal)}</span></div>
               <StackedChart days={topDays} height={190} fmt={fmtUsd} mode={mode} {...topLabels}
-                series={[{ name: 'Total', color: SERIES_COLORS[0], values: topCost }]} />
+                series={[{ name: t('Total'), color: SERIES_COLORS[0], values: topCost }]} />
             </div>
 
             <div className="panel">
               <div className="chart-card-head">
-                <span className="t">Tokens per {unit}{srcHint}</span>
-                <Select ariaLabel="Filter by model" value={modelFilter} onChange={setModelFilter} options={modelOptions} minWidth={120} />
+                <span className="t">{t('Tokens per {unit}', { unit })}{srcHint}</span>
+                <Select ariaLabel={t('Filter by model')} value={modelFilter} onChange={setModelFilter} options={modelOptions} minWidth={120} />
               </div>
               <StackedChart days={topDays} series={tokenSeries(tokenTopSrc, hiddenKinds)} height={190} fmt={fmtTokens} mode={mode} {...topLabels} />
-              <Legend items={TOKEN_KINDS.map((k) => ({ key: k.key, label: k.label, color: k.color }))} hidden={hiddenKinds} onToggle={toggleKind} />
-              <div className="hint" style={{ marginTop: 6 }}>Total tokens: <b style={{ color: 'var(--text)' }}>{fmtTokens(tokenTotal)}</b></div>
+              <Legend items={TOKEN_KINDS.map((k) => ({ key: k.key, label: t(k.label), color: k.color }))} hidden={hiddenKinds} onToggle={toggleKind} />
+              <div className="hint" style={{ marginTop: 6 }}>{t('Total tokens')}: <b style={{ color: 'var(--text)' }}>{fmtTokens(tokenTotal)}</b></div>
             </div>
 
             {!isLive && hasAccounts && windows && (
               <div className="panel">
                 <div className="chart-card-head">
-                  <span className="t">Window utilization</span>
+                  <span className="t">{t('Window utilization')}</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className="hint">personal accounts{days > 30 ? ' · 30d max' : ''}</span>
+                    <span className="hint">{t('personal accounts')}{days > 30 ? ` · ${t('30d max')}` : ''}</span>
                   </span>
                 </div>
                 <LineChart labels={windows.buckets} height={190} lines={[
-                  { name: '5-hour', color: W5H, values: windows.totalFiveHour },
-                  { name: 'weekly', color: WWK, values: windows.totalWeekly },
+                  { name: t('5-hour'), color: W5H, values: windows.totalFiveHour },
+                  { name: t('Weekly'), color: WWK, values: windows.totalWeekly },
                 ]} />
-                <Legend items={[{ key: '5h', label: '5-hour', color: W5H }, { key: 'wk', label: 'Weekly', color: WWK }]} />
+                <Legend items={[{ key: '5h', label: t('5-hour'), color: W5H }, { key: 'wk', label: t('Weekly'), color: WWK }]} />
               </div>
             )}
           </div>
@@ -279,24 +280,24 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
           {/* how much of each limit window the personal accounts burned per day (resets included) */}
           {isLive && (
             <p className="hint" style={{ marginTop: 0 }}>
-              Live view: window, MCP and per-account charts are per day — pick 7d or longer to see them.
+              {t('Window, MCP and per-account charts show only on day ranges.')}
             </p>
           )}
 
           {!isLive && hasAccounts && winDaily && (
             <>
-              <h2>Window spend per day</h2>
+              <h2>{t('Window spend per day')}</h2>
               <WindowBurnCharts data={winDaily} mode={mode}
-                hint="Personal accounts. Share of a limit window consumed per day; 100% = one full window, and the 5-hour bar passes 100% on days the window reset and was spent again." />
+                hint={t('Personal accounts. Share of each window used per day; 100% = one full window; 5-hour can pass 100% after resets.')} />
             </>
           )}
 
           {/* per-inbound-token breakdowns — one block per datapath, following the source filter */}
           {(sourceSel === 'all' || sourceSel === 'proxy') && (
-            <PerTokenBlock userId={userId} source="proxy" title="By proxy token" days={days} endDate={endDate} mode={mode} live={live} />
+            <PerTokenBlock userId={userId} source="proxy" title={t('By proxy token')} days={days} endDate={endDate} mode={mode} live={live} />
           )}
           {(sourceSel === 'all' || sourceSel === 'routing') && (
-            <PerTokenBlock userId={userId} source="routing" title="By routing token" days={days} endDate={endDate} mode={mode} live={live} />
+            <PerTokenBlock userId={userId} source="routing" title={t('By routing token')} days={days} endDate={endDate} mode={mode} live={live} />
           )}
 
           {/* MCP tool calls — Claude Code datapath only, so hidden under the other filters */}
@@ -308,35 +309,35 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
           {!isLive && hasAccounts && (
             <>
               <div className="section-head">
-                <h2 style={{ margin: 0 }}>Per account</h2>
-                <Select ariaLabel="Select account" value={String(selAcct ?? '')} minWidth={160}
+                <h2 style={{ margin: 0 }}>{t('Per account')}</h2>
+                <Select ariaLabel={t('Select account')} value={String(selAcct ?? '')} minWidth={160}
                   onChange={(v) => setSelAcct(Number(v))}
                   options={accountList.map((a) => ({ value: String(a.id), label: a.name }))} />
               </div>
               <div className="chart-row">
                 <div className="panel">
-                  <div className="chart-card-head"><span className="t">Spend per day</span><span className="v">{fmtUsd(acctCost.reduce((a, v) => a + v, 0))}</span></div>
+                  <div className="chart-card-head"><span className="t">{t('Spend per day')}</span><span className="v">{fmtUsd(acctCost.reduce((a, v) => a + v, 0))}</span></div>
                   <StackedChart days={daily.days} height={175} fmt={fmtUsd} mode={mode}
                     series={[{ name: acct?.name ?? '', color: SERIES_COLORS[0], values: acctCost }]} />
                 </div>
                 <div className="panel">
-                  <div className="chart-card-head"><span className="t">Tokens per day</span><span className="v">{fmtTokens(sumKinds(acctTok))}</span></div>
+                  <div className="chart-card-head"><span className="t">{t('Tokens per day')}</span><span className="v">{fmtTokens(sumKinds(acctTok))}</span></div>
                   <StackedChart days={daily.days} height={175} fmt={fmtTokens} mode={mode}
                     series={tokenSeries(acctTok, hiddenKinds)} />
-                  <Legend items={TOKEN_KINDS.map((k) => ({ key: k.key, label: k.label, color: k.color }))} hidden={hiddenKinds} onToggle={toggleKind} />
+                  <Legend items={TOKEN_KINDS.map((k) => ({ key: k.key, label: t(k.label), color: k.color }))} hidden={hiddenKinds} onToggle={toggleKind} />
                 </div>
                 <div className="panel">
                   <div className="chart-card-head">
-                    <span className="t">Window utilization</span>
+                    <span className="t">{t('Window utilization')}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      {days > 30 && <span className="hint">30d max</span>}
+                      {days > 30 && <span className="hint">{t('30d max')}</span>}
                     </span>
                   </div>
                   <LineChart labels={wBuckets} height={175} lines={[
-                    { name: '5-hour', color: W5H, values: acctWin?.fiveHour ?? wNulls },
-                    { name: 'weekly', color: WWK, values: acctWin?.weekly ?? wNulls },
+                    { name: t('5-hour'), color: W5H, values: acctWin?.fiveHour ?? wNulls },
+                    { name: t('Weekly'), color: WWK, values: acctWin?.weekly ?? wNulls },
                   ]} />
-                  <Legend items={[{ key: '5h', label: '5-hour', color: W5H }, { key: 'wk', label: 'Weekly', color: WWK }]} />
+                  <Legend items={[{ key: '5h', label: t('5-hour'), color: W5H }, { key: 'wk', label: t('Weekly'), color: WWK }]} />
                 </div>
               </div>
             </>
@@ -345,64 +346,64 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
       )}
 
       <div className="head-row">
-        <h2>By model{srcHint}</h2>
+        <h2>{t('By model')}{srcHint}</h2>
         <div className="head-tools">
-          {modelRows.length > 7 && <ListSearch value={modelList.q} onChange={modelList.setQ} placeholder="Search models…" />}
+          {modelRows.length > 7 && <ListSearch value={modelList.q} onChange={modelList.setQ} placeholder={t('Search models…')} />}
           <Segmented<'today' | 'all'> value={period} onChange={(v) => { setPeriod(v); modelList.setPage(0); }} options={[
-            { value: 'today', label: 'Today' }, { value: 'all', label: 'All time' },
+            { value: 'today', label: t('Today') }, { value: 'all', label: t('All time') },
           ]} />
         </div>
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><SortTh k="model" sort={modelSort}>Model</SortTh><SortTh k="requests" sort={modelSort} className="num">Requests</SortTh>
-            <SortTh k="tokens" sort={modelSort} className="num">Tokens</SortTh><SortTh k="cost" sort={modelSort} className="num">Cost</SortTh></tr></thead>
+          <thead><tr><SortTh k="model" sort={modelSort}>{t('Model')}</SortTh><SortTh k="requests" sort={modelSort} className="num">{t('Requests')}</SortTh>
+            <SortTh k="tokens" sort={modelSort} className="num">{t('Tokens')}</SortTh><SortTh k="cost" sort={modelSort} className="num">{t('Cost')}</SortTh></tr></thead>
           <tbody>
             {modelList.rows.map((m, i) => (
               <tr key={m.model ?? `none-${i}`}>
                 <td className="cell-main"><span className="mono trunc" title={m.model ?? undefined}>{m.model ?? '—'}</span></td>
-                <td className="num" data-label="Requests">{m.requests.toLocaleString()}</td>
-                <td className="num" data-label="Tokens">{m.cleanTokens.toLocaleString()}</td>
-                <td className="num" data-label="Cost">{fmtUsd(m.cost)}</td>
+                <td className="num" data-label={t('Requests')}>{m.requests.toLocaleString()}</td>
+                <td className="num" data-label={t('Tokens')}>{m.cleanTokens.toLocaleString()}</td>
+                <td className="num" data-label={t('Cost')}>{fmtUsd(m.cost)}</td>
               </tr>
             ))}
-            {modelRows.length === 0 && <tr><td colSpan={4} className="empty">No usage {period === 'today' ? 'today' : 'yet'}.</td></tr>}
-            {modelRows.length > 0 && modelList.matched === 0 && <tr><td colSpan={4} className="empty">No model matches “{modelList.q}”.</td></tr>}
+            {modelRows.length === 0 && <tr><td colSpan={4} className="empty">{period === 'today' ? t('No usage today.') : t('No usage yet.')}</td></tr>}
+            {modelRows.length > 0 && modelList.matched === 0 && <tr><td colSpan={4} className="empty">{t('No model matches “{q}”.', { q: modelList.q })}</td></tr>}
           </tbody>
         </table>
       </div>
       <Pager page={modelList.page} pages={modelList.pages} onPage={modelList.setPage} />
 
       <div className="head-row">
-        <h2>Recent requests{srcHint}</h2>
-        {s.recent.length > 7 && <ListSearch value={recentList.q} onChange={recentList.setQ} placeholder="Model, account, status…" />}
+        <h2>{t('Recent requests')}{srcHint}</h2>
+        {s.recent.length > 7 && <ListSearch value={recentList.q} onChange={recentList.setQ} placeholder={t('Model, account, status…')} />}
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><SortTh k="time" sort={recentSort}>Time</SortTh><SortTh k="source" sort={recentSort} className="col-md">Source</SortTh>
-            <SortTh k="account" sort={recentSort} className="col-lg">Account</SortTh><SortTh k="model" sort={recentSort}>Model</SortTh>
-            <SortTh k="input" sort={recentSort} className="num col-lg">In</SortTh><SortTh k="output" sort={recentSort} className="num col-lg">Out</SortTh>
-            <SortTh k="cacheRead" sort={recentSort} className="num col-xl">Cache R</SortTh><SortTh k="cacheWrite" sort={recentSort} className="num col-xl">Cache W</SortTh>
-            <SortTh k="cost" sort={recentSort} className="num">Cost</SortTh><SortTh k="status" sort={recentSort}>Status</SortTh></tr></thead>
+          <thead><tr><SortTh k="time" sort={recentSort}>{t('Time')}</SortTh><SortTh k="source" sort={recentSort} className="col-md">{t('Source')}</SortTh>
+            <SortTh k="account" sort={recentSort} className="col-lg">{t('Account')}</SortTh><SortTh k="model" sort={recentSort}>{t('Model')}</SortTh>
+            <SortTh k="input" sort={recentSort} className="num col-lg">{t('In')}</SortTh><SortTh k="output" sort={recentSort} className="num col-lg">{t('Out')}</SortTh>
+            <SortTh k="cacheRead" sort={recentSort} className="num col-xl">{t('Cache R')}</SortTh><SortTh k="cacheWrite" sort={recentSort} className="num col-xl">{t('Cache W')}</SortTh>
+            <SortTh k="cost" sort={recentSort} className="num">{t('Cost')}</SortTh><SortTh k="status" sort={recentSort}>{t('Status')}</SortTh></tr></thead>
           <tbody>
             {recentList.rows.map((e) => (
               <tr key={e.id}>
-                <td className="hint" data-label="Time">{fmtEventTs(e.ts)}</td>
-                <td className="col-md" data-label="Source">{sourceBadge(e.source)}</td>
-                <td className="col-lg" data-label="Account"><span className="trunc">{e.accountName ?? '—'}</span></td>
-                <td className="hint cell-wrap" data-label="Model">
+                <td className="hint" data-label={t('Time')}>{fmtEventTs(e.ts)}</td>
+                <td className="col-md" data-label={t('Source')}>{sourceBadge(e.source)}</td>
+                <td className="col-lg" data-label={t('Account')}><span className="trunc">{e.accountName ?? '—'}</span></td>
+                <td className="hint cell-wrap" data-label={t('Model')}>
                   <span className="name-line"><span className="trunc" title={e.model ?? undefined}>{e.model ?? '—'}</span><PremiumMarks e={e} /></span>
                 </td>
-                <td className="num col-lg" data-label="In">{e.inputTokens.toLocaleString()}</td>
-                <td className="num col-lg" data-label="Out">{e.outputTokens.toLocaleString()}</td>
-                <td className="num col-xl" data-label="Cache R">{e.cacheReadTokens.toLocaleString()}</td>
-                <td className="num col-xl" data-label="Cache W"><CacheWriteCell e={e} /></td>
-                <td className="num" data-label="Cost">{fmtUsd(e.cost)}</td>
-                <td data-label="Status">{statusBadge(e.httpStatus)}</td>
+                <td className="num col-lg" data-label={t('In')}>{e.inputTokens.toLocaleString()}</td>
+                <td className="num col-lg" data-label={t('Out')}>{e.outputTokens.toLocaleString()}</td>
+                <td className="num col-xl" data-label={t('Cache R')}>{e.cacheReadTokens.toLocaleString()}</td>
+                <td className="num col-xl" data-label={t('Cache W')}><CacheWriteCell e={e} /></td>
+                <td className="num" data-label={t('Cost')}>{fmtUsd(e.cost)}</td>
+                <td data-label={t('Status')}>{statusBadge(e.httpStatus)}</td>
               </tr>
             ))}
-            {s.recent.length === 0 && <tr><td colSpan={10} className="empty">No requests yet.</td></tr>}
-            {s.recent.length > 0 && recentList.matched === 0 && <tr><td colSpan={10} className="empty">Nothing matches “{recentList.q}”.</td></tr>}
+            {s.recent.length === 0 && <tr><td colSpan={10} className="empty">{t('No requests yet.')}</td></tr>}
+            {s.recent.length > 0 && recentList.matched === 0 && <tr><td colSpan={10} className="empty">{t('Nothing matches “{q}”.', { q: recentList.q })}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -452,61 +453,64 @@ function McpBlock({ userId, days, endDate, mode }: {
   }));
   if (rest.length > 0) {
     const other = data.days.map((_, i) => rest.reduce((a, t) => a + t.calls[i], 0));
-    series.push({ name: `other (${rest.length})`, color: SERIES_COLORS[TOP % SERIES_COLORS.length], values: other });
+    series.push({ name: t('other ({n})', { n: rest.length }), color: SERIES_COLORS[TOP % SERIES_COLORS.length], values: other });
   }
   const fmtCalls = (n: number) => n.toLocaleString();
 
   return (
     <>
-      <h2>MCP tools</h2>
+      <h2>{t('MCP tools')}</h2>
       <div className="chart-row">
         <div className="panel">
           <div className="chart-card-head">
-            <span className="t">Total MCP calls</span>
+            <span className="t">{t('MCP calls')}</span>
             <span className="v">{fmtCalls(total)}</span>
           </div>
           <StackedChart days={data.days} height={190} fmt={fmtCalls} mode={mode}
-            series={[{ name: 'MCP calls', color: SERIES_COLORS[0], values: totalPerDay }]} />
+            series={[{ name: t('MCP calls'), color: SERIES_COLORS[0], values: totalPerDay }]} />
           <div className="hint" style={{ marginTop: 6 }}>
-            {data.tools.length} tool{data.tools.length === 1 ? '' : 's'} across {servers} server{servers === 1 ? '' : 's'} in this range
+            {t('{tools} on {servers}', {
+              tools: `${data.tools.length} ${plural(data.tools.length, 'tool', 'tools', ['инструмент', 'инструмента', 'инструментов'])}`,
+              servers: `${servers} ${plural(servers, 'server', 'servers', ['сервере', 'серверах', 'серверах'])}`,
+            })}
           </div>
         </div>
         <div className="panel">
-          <div className="chart-card-head"><span className="t">Calls per day by tool</span></div>
+          <div className="chart-card-head"><span className="t">{t('Calls per day by tool')}</span></div>
           <StackedChart days={data.days} series={series} height={190} fmt={fmtCalls} mode={mode} />
           <Legend items={series.map((s) => ({ key: s.name, label: s.name, color: s.color }))} />
         </div>
       </div>
       {data.tools.length > 7 && (
         <div className="list-toolbar">
-          <ListSearch value={toolList.q} onChange={toolList.setQ} placeholder="Search tools…"
-            count={toolList.q ? `${toolList.matched} / ${toolList.total}` : `${toolList.total} tools`} />
+          <ListSearch value={toolList.q} onChange={toolList.setQ} placeholder={t('Search tools…')}
+            count={toolList.q ? `${toolList.matched} / ${toolList.total}` : `${toolList.total} ${plural(toolList.total, 'tool', 'tools', ['инструмент', 'инструмента', 'инструментов'])}`} />
         </div>
       )}
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><SortTh k="server" sort={toolSort}>Server</SortTh><SortTh k="tool" sort={toolSort}>Tool</SortTh>
-            <SortTh k="calls" sort={toolSort} className="num">Calls</SortTh>
-            <SortTh k="share" sort={toolSort} className="col-md" style={{ width: '30%' }}>Share</SortTh></tr></thead>
+          <thead><tr><SortTh k="server" sort={toolSort}>{t('Server')}</SortTh><SortTh k="tool" sort={toolSort}>{t('Tool')}</SortTh>
+            <SortTh k="calls" sort={toolSort} className="num">{t('Calls')}</SortTh>
+            <SortTh k="share" sort={toolSort} className="col-md" style={{ width: '30%' }}>{t('Share')}</SortTh></tr></thead>
           <tbody>
-            {toolList.rows.map((t) => {
-              const i = data.tools.indexOf(t);
-              const [server, tool] = splitMcpName(t.name);
-              const share = total > 0 ? (t.totalCalls / total) * 100 : 0;
+            {toolList.rows.map((tl) => {
+              const i = data.tools.indexOf(tl);
+              const [server, tool] = splitMcpName(tl.name);
+              const share = total > 0 ? (tl.totalCalls / total) * 100 : 0;
               return (
-                <tr key={t.name}>
-                  <td data-label="Server">
+                <tr key={tl.name}>
+                  <td data-label={t('Server')}>
                     <span className="lg">
                       <span className="sw" style={{ background: i < TOP ? SERIES_COLORS[i % SERIES_COLORS.length] : SERIES_COLORS[TOP % SERIES_COLORS.length] }} />
                       <span className="badge muted trunc">{server || 'mcp'}</span>
                     </span>
                   </td>
-                  <td data-label="Tool"><span className="mono trunc" title={t.name}>{tool}</span></td>
-                  <td className="num" data-label="Calls">{fmtCalls(t.totalCalls)}</td>
-                  <td className="col-md cell-full" data-label="Share">
+                  <td data-label={t('Tool')}><span className="mono trunc" title={tl.name}>{tool}</span></td>
+                  <td className="num" data-label={t('Calls')}>{fmtCalls(tl.totalCalls)}</td>
+                  <td className="col-md cell-full" data-label={t('Share')}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div className="bar" style={{ flex: 1 }}>
-                        <span style={{ width: `${maxCalls > 0 ? Math.max(2, Math.round((t.totalCalls / maxCalls) * 100)) : 0}%` }} />
+                        <span style={{ width: `${maxCalls > 0 ? Math.max(2, Math.round((tl.totalCalls / maxCalls) * 100)) : 0}%` }} />
                       </div>
                       <span className="hint" style={{ minWidth: 38, textAlign: 'right' }}>{share < 1 ? '<1' : Math.round(share)}%</span>
                     </div>
@@ -514,7 +518,7 @@ function McpBlock({ userId, days, endDate, mode }: {
                 </tr>
               );
             })}
-            {toolList.matched === 0 && <tr><td colSpan={4} className="empty">No tool matches “{toolList.q}”.</td></tr>}
+            {toolList.matched === 0 && <tr><td colSpan={4} className="empty">{t('No tool matches “{q}”.', { q: toolList.q })}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -555,22 +559,22 @@ function PerTokenBlock({ userId, source, title, days, endDate, mode, live }: {
     <>
       <div className="head-row">
         <h2>{title}</h2>
-        {items.length > 7 && <ListSearch value={list.q} onChange={list.setQ} placeholder="Search tokens…" />}
+        {items.length > 7 && <ListSearch value={list.q} onChange={list.setQ} placeholder={t('Search tokens…')} />}
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><SortTh k="token" sort={sort}>Token</SortTh><SortTh k="requests" sort={sort} className="num">Requests</SortTh>
-            <SortTh k="tokens" sort={sort} className="num">Tokens</SortTh><SortTh k="cost" sort={sort} className="num">Cost</SortTh></tr></thead>
+          <thead><tr><SortTh k="token" sort={sort}>{t('Token')}</SortTh><SortTh k="requests" sort={sort} className="num">{t('Requests')}</SortTh>
+            <SortTh k="tokens" sort={sort} className="num">{t('Tokens')}</SortTh><SortTh k="cost" sort={sort} className="num">{t('Cost')}</SortTh></tr></thead>
           <tbody>
             {list.rows.map((it) => (
               <tr key={it.key}>
                 <td className="cell-main"><span className="lg"><span className="sw" style={{ background: it.color }} /><span className="trunc" title={it.label}>{it.label}</span></span></td>
-                <td className="num" data-label="Requests">{it.s.totalRequests.toLocaleString()}</td>
-                <td className="num" data-label="Tokens">{fmtTokens(it.s.totalTokens)}</td>
-                <td className="num" data-label="Cost">{fmtUsd(it.s.totalCost)}</td>
+                <td className="num" data-label={t('Requests')}>{it.s.totalRequests.toLocaleString()}</td>
+                <td className="num" data-label={t('Tokens')}>{fmtTokens(it.s.totalTokens)}</td>
+                <td className="num" data-label={t('Cost')}>{fmtUsd(it.s.totalCost)}</td>
               </tr>
             ))}
-            {list.matched === 0 && <tr><td colSpan={4} className="empty">No token matches “{list.q}”.</td></tr>}
+            {list.matched === 0 && <tr><td colSpan={4} className="empty">{t('No token matches “{q}”.', { q: list.q })}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -586,7 +590,7 @@ function LimitRow({ label, used, limit }: { label: string; used: number; limit: 
     <div style={{ marginTop: 8 }}>
       <div className="hint" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
         <span>{label}</span>
-        <span><b style={{ color: 'var(--text)' }}>{fmtUsd(used)}</b>{limit != null ? ` / ${fmtUsd(limit)}` : ' · unlimited'}</span>
+        <span><b style={{ color: 'var(--text)' }}>{fmtUsd(used)}</b>{limit != null ? ` / ${fmtUsd(limit)}` : ` · ${t('unlimited')}`}</span>
       </div>
       {limit != null && (
         <div className="bar" style={{ marginTop: 4 }}>

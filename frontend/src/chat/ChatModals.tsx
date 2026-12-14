@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ChatMemoryDto, ChatModelDto, ChatSettingsDto, fmtUntilUtcMidnight, fmtUsd } from '../api';
 import { Icon, Modal, Select, Switch, TotalLimitNote } from '../ui';
+import { t } from '../i18n';
 
 /**
  * What Claude remembers about you. Facts are learned automatically after a turn, but the list is
@@ -20,33 +21,32 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Memory" onClose={onClose} width={620}
+    <Modal title={t('Memory')} onClose={onClose} width={620}
       footer={<>
         {items.length > 0 && (
           <button className="danger" onClick={async () => {
-            if (!confirm('Forget everything Claude has learned about you?')) return;
+            if (!confirm(t('Forget everything Claude knows about you?'))) return;
             await api.clearMemories().catch(() => {});
             setItems([]);
-          }}>Forget all</button>
+          }}>{t('Forget all')}</button>
         )}
-        <button className="ghost" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
+        <button className="ghost" style={{ marginLeft: 'auto' }} onClick={onClose}>{t('Close')}</button>
       </>}>
       <p className="hint" style={{ marginTop: 0 }}>
-        These facts are added to every conversation that has memory switched on. Turn one off to keep
-        it out of the prompt without deleting it.
+        {t('These facts go into every chat with memory on. Turn one off to skip it without deleting.')}
       </p>
 
       <div className="row" style={{ marginBottom: 14 }}>
         <input value={draft} onChange={(e) => setDraft(e.target.value)}
-          placeholder="e.g. Works in Kotlin and React; prefers short answers"
+          placeholder={t('e.g. Works in Kotlin and React; prefers short answers')}
           onKeyDown={(e) => { if (e.key === 'Enter' && draft.trim()) { run(api.addMemory(draft.trim())); setDraft(''); } }} />
-        <button disabled={!draft.trim()} onClick={() => { run(api.addMemory(draft.trim())); setDraft(''); }}>Add</button>
+        <button disabled={!draft.trim()} onClick={() => { run(api.addMemory(draft.trim())); setDraft(''); }}>{t('Add')}</button>
       </div>
 
       {err && <div className="err">{err}</div>}
-      {loading && <p className="hint">Loading…</p>}
+      {loading && <p className="hint">{t('Loading…')}</p>}
       {!loading && items.length === 0 && (
-        <p className="empty">Nothing remembered yet. Claude will pick things up as you talk.</p>
+        <p className="empty">{t('Nothing remembered yet.')}</p>
       )}
 
       <div className="memlist">
@@ -54,8 +54,8 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
           <div key={m.id} className={'memrow' + (m.enabled ? '' : ' off')}>
             <Switch checked={m.enabled} onChange={(v) => run(api.updateMemory(m.id, { enabled: v }))} />
             <span className="c">{m.content}</span>
-            <span className={'badge ' + (m.source === 'manual' ? 'accent' : 'muted')}>{m.source}</span>
-            <button className="ghost sm" onClick={() => run(api.deleteMemory(m.id))} aria-label="Delete">
+            <span className={'badge ' + (m.source === 'manual' ? 'accent' : 'muted')}>{t(m.source)}</span>
+            <button className="ghost sm" onClick={() => run(api.deleteMemory(m.id))} aria-label={t('Delete')}>
               <Icon name="trash" size={14} />
             </button>
           </div>
@@ -95,50 +95,50 @@ export function ChatSettingsModal({ models, onClose, onSaved }: {
   }
 
   return (
-    <Modal title="Chat settings" onClose={onClose} width={600}
+    <Modal title={t('Chat settings')} onClose={onClose} width={600}
       footer={<>
-        {saved && <span className="hint" style={{ marginRight: 'auto' }}>Saved ✓</span>}
-        <button disabled={!dirty} onClick={() => patch({ aboutYou: about, responseStyle: style })}>Save</button>
-        <button className="ghost" onClick={onClose}>Close</button>
+        {saved && <span className="hint" style={{ marginRight: 'auto' }}>{t('Saved')} ✓</span>}
+        <button disabled={!dirty} onClick={() => patch({ aboutYou: about, responseStyle: style })}>{t('Save')}</button>
+        <button className="ghost" onClick={onClose}>{t('Close')}</button>
       </>}>
       {err && <div className="err">{err}</div>}
-      {!s ? <p className="hint">Loading…</p> : (
+      {!s ? <p className="hint">{t('Loading…')}</p> : (
         <>
           <label className="field switch-field">
-            <span>Memory <span className="hint">· learn and reuse facts about you</span></span>
+            <span>{t('Memory')} <span className="hint">· {t('remember facts about you')}</span></span>
             <Switch checked={s.memoryEnabled} onChange={(v) => patch({ memoryEnabled: v })} />
           </label>
 
           <label className="field">
-            <span>Default model for new chats</span>
+            <span>{t('Default model for new chats')}</span>
             <Select value={s.defaultModel ?? models[0]?.id ?? ''} minWidth={220}
               onChange={(v) => patch({ defaultModel: v })}
               options={models.map((m) => ({ value: m.id, label: m.label }))} />
           </label>
 
           <label className="field">
-            <span>What should Claude know about you?</span>
+            <span>{t('What should Claude know about you?')}</span>
             <textarea rows={4} value={about}
               onChange={(e) => { setAbout(e.target.value); setDirty(true); }}
-              placeholder="Your role, stack, what you're working on…" />
+              placeholder={t('Your role, stack, current work…')} />
           </label>
 
           <label className="field">
-            <span>How should Claude respond?</span>
+            <span>{t('How should Claude respond?')}</span>
             <textarea rows={4} value={style}
               onChange={(e) => { setStyle(e.target.value); setDirty(true); }}
-              placeholder="e.g. Be concise. Show code first. Answer in Russian." />
+              placeholder={t('e.g. Be concise. Show code first. Answer in Russian.')} />
           </label>
 
           <div className="panel" style={{ margin: 0, background: 'var(--panel-2)' }}>
             {s.dailyChatCostLimit == null ? (
-              <p style={{ margin: 0 }}><b>{fmtUsd(s.todayChatCost)}</b> spent on chat today
-                <span className="hint"> · no daily chat limit</span></p>
+              <p style={{ margin: 0 }}><b>{fmtUsd(s.todayChatCost)}</b> {t('spent on chat today')}
+                <span className="hint"> · {t('no daily limit')}</span></p>
             ) : (
               <>
                 <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span><b>{fmtUsd(s.todayChatCost)}</b> / {fmtUsd(s.dailyChatCostLimit)} spent on chat today</span>
-                  <span className="hint">resets in {fmtUntilUtcMidnight()} · 00:00 UTC</span>
+                  <span><b>{fmtUsd(s.todayChatCost)}</b> / {fmtUsd(s.dailyChatCostLimit)} {t('spent on chat today')}</span>
+                  <span className="hint">{t('resets in {time} · 00:00 UTC', { time: fmtUntilUtcMidnight() })}</span>
                 </div>
                 <div className="bar">
                   <span style={{ width: `${Math.min(100, Math.round((s.todayChatCost / s.dailyChatCostLimit) * 100))}%` }} />
@@ -172,15 +172,14 @@ export function ImportModal({ onClose, onImported }: {
   }
 
   return (
-    <Modal title="Import a conversation" onClose={onClose} width={560}
+    <Modal title={t('Import chat')} onClose={onClose} width={560}
       footer={<>
-        <button className="ghost" onClick={onClose}>Cancel</button>
-        <button disabled={!url.trim() || busy} onClick={go}>{busy ? 'Importing…' : 'Import'}</button>
+        <button className="ghost" onClick={onClose}>{t('Cancel')}</button>
+        <button disabled={!url.trim() || busy} onClick={go}>{busy ? t('Importing…') : t('Import')}</button>
       </>}>
       <p className="hint" style={{ marginTop: 0 }}>
-        Paste a public share link — <span className="mono">chatgpt.com/share/…</span> or{' '}
-        <span className="mono">claude.ai/share/…</span>. The conversation is copied into a new chat you can
-        continue here. Exported JSON works too.
+        {t('Paste a public share link ({chatgpt} or {claude}) or exported JSON. It opens as a new chat.',
+          { chatgpt: 'chatgpt.com/share/…', claude: 'claude.ai/share/…' })}
       </p>
       <textarea rows={3} value={url} onChange={(e) => setUrl(e.target.value)}
         placeholder="https://chatgpt.com/share/…"

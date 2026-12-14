@@ -142,7 +142,7 @@ describe('add account wizard', () => {
     expect(next().disabled).toBe(false);
     fireEvent.click(next()); fireEvent.click(next()); fireEvent.click(next());
     expect(screen.getByText('Login with Claude')).toBeTruthy(); // review
-    fireEvent.click(screen.getByRole('button', { name: 'Complete & add' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete and add' }));
     await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
     const complete = calls.find((c) => c.url === '/api/my/accounts/oauth/complete')!;
     expect(complete.body).toMatchObject({ state: 'st-1', code: 'the-code', name: 'my-max', kind: 'MAX', proxy: { type: 'NONE' } });

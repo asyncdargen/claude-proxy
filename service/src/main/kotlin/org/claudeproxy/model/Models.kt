@@ -46,22 +46,22 @@ object PermissionCatalog {
         PermissionInfo(perm.name, label, description, category)
 
     val entries: List<PermissionInfo> = listOf(
-        p(Permission.PROXY_USE, "Claude Code proxy", "Send Claude Code requests through the proxy with a cxp_ token.", DATAPATHS),
-        p(Permission.ROUTING_USE, "API routing", "Use the OpenAI/Anthropic-compatible gateways and manage cxr_ tokens.", DATAPATHS),
-        p(Permission.CHAT_USE, "Built-in chat", "Use the chat page: conversations, attachments and memory.", DATAPATHS),
-        p(Permission.POOL_GLOBAL_USE, "Shared pool", "Route through the shared account pool, not only personal accounts.", DATAPATHS),
-        p(Permission.STATS_VIEW_OWN, "Own statistics", "See their own spend, tokens and requests.", STATISTICS),
-        p(Permission.STATS_RESET_OWN, "Reset own statistics", "Clear their own usage history, which also resets today's spend.", STATISTICS),
-        p(Permission.STATS_VIEW_RECENT, "Recent requests", "See the pool-wide list of recent requests.", STATISTICS),
-        p(Permission.STATS_VIEW_ACCOUNTS, "Account attribution", "See which upstream account served each request.", STATISTICS),
-        p(Permission.STATS_VIEW, "Full statistics", "All pool statistics and charts, including recent requests and accounts.", STATISTICS),
-        p(Permission.STATS_VIEW_WINDOW_ATTRIBUTION, "Window attribution", "See per-user estimates of shared account quota use.", STATISTICS),
-        p(Permission.ACCOUNTS_OWN_MANAGE, "Personal accounts", "Add and manage their own upstream accounts.", ACCOUNTS),
-        p(Permission.ACCOUNTS_ORDER_TOGGLE, "Routing order", "Choose whether personal accounts or the shared pool are tried first.", ACCOUNTS),
-        p(Permission.ACCOUNTS_VIEW, "View accounts", "See shared upstream accounts and their limits.", ACCOUNTS),
-        p(Permission.ACCOUNTS_MANAGE, "Manage accounts", "Create, edit and delete shared accounts and account groups.", ACCOUNTS),
+        p(Permission.PROXY_USE, "Claude Code proxy", "Use the proxy with a cxp_ token.", DATAPATHS),
+        p(Permission.ROUTING_USE, "API routing", "Use the OpenAI/Anthropic gateways and cxr_ tokens.", DATAPATHS),
+        p(Permission.CHAT_USE, "Built-in chat", "Use the chat page.", DATAPATHS),
+        p(Permission.POOL_GLOBAL_USE, "Shared pool", "Route through shared accounts, not only personal ones.", DATAPATHS),
+        p(Permission.STATS_VIEW_OWN, "Own statistics", "See own spend, tokens and requests.", STATISTICS),
+        p(Permission.STATS_RESET_OWN, "Reset own statistics", "Clear own history, including today's spend.", STATISTICS),
+        p(Permission.STATS_VIEW_RECENT, "Recent requests", "See recent requests across the pool.", STATISTICS),
+        p(Permission.STATS_VIEW_ACCOUNTS, "Account attribution", "See which account served each request.", STATISTICS),
+        p(Permission.STATS_VIEW, "Full statistics", "All pool statistics and charts.", STATISTICS),
+        p(Permission.STATS_VIEW_WINDOW_ATTRIBUTION, "Window attribution", "See per-user estimates of shared quota use.", STATISTICS),
+        p(Permission.ACCOUNTS_OWN_MANAGE, "Personal accounts", "Add and manage own accounts.", ACCOUNTS),
+        p(Permission.ACCOUNTS_ORDER_TOGGLE, "Routing order", "Choose personal or shared accounts first.", ACCOUNTS),
+        p(Permission.ACCOUNTS_VIEW, "View accounts", "See shared accounts and their limits.", ACCOUNTS),
+        p(Permission.ACCOUNTS_MANAGE, "Manage accounts", "Create, edit and delete shared accounts and groups.", ACCOUNTS),
         p(Permission.USERS_MANAGE, "Manage users", "Create, edit and delete users and roles.", ADMINISTRATION),
-        p(Permission.ADMIN, "Administrator", "Everything, including every account group and runtime settings.", ADMINISTRATION),
+        p(Permission.ADMIN, "Administrator", "Everything, including all groups and settings.", ADMINISTRATION),
     )
 }
 

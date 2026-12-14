@@ -39,7 +39,7 @@ describe('Dashboard permissions', () => {
     render(<App />);
     expect(await screen.findByRole('link', { name: 'Dashboard' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Window attribution' })).toBeTruthy();
-    expect(await screen.findByText('No shared accounts with quota windows.')).toBeTruthy();
+    expect(await screen.findByText('No shared accounts with windows.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Statistics' })).toBeNull();
     expect(window.location.pathname).toBe('/dashboard');
     expect(screen.queryByRole('heading', { name: 'Shared accounts' })).toBeNull();

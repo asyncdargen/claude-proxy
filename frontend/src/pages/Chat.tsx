@@ -10,6 +10,7 @@ import { ChatThread, Msg } from '../chat/ChatThread';
 import { Composer } from '../chat/Composer';
 import { ChatSettingsModal, ImportModal, MemoryModal } from '../chat/ChatModals';
 import { AskPanel } from '../chat/AskPanel';
+import { plural, t } from '../i18n';
 
 /** Ids for optimistic rows, before the server assigns real ones. Negative, so they never clash. */
 let localId = -1;
@@ -149,7 +150,9 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
           case 'tool':
             patchAssistant((m) => ({
               ...m,
-              tools: [...(m.tools ?? []), ev.query ? `Searching the web: “${ev.query}”` : `Web search · ${ev.results ?? 0} results`],
+              tools: [...(m.tools ?? []), ev.query
+                ? t('Searching the web: “{query}”', { query: ev.query })
+                : t('Web search: {count} {results}', { count: ev.results ?? 0, results: plural(ev.results ?? 0, 'result', 'results', ['результат', 'результата', 'результатов']) })],
             }));
             break;
           case 'reset':
@@ -171,7 +174,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
       broke = true;
       patchAssistant((m) => ({
         ...m, pending: false,
-        error: aborted ? (m.content ? null : 'Stopped.') : e.message,
+        error: aborted ? (m.content ? null : t('Stopped')) : e.message,
       }));
       if (!aborted) setErr(e.message);
     } finally {
@@ -323,7 +326,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
     }
   }
 
-  const title = temporary ? 'Temporary chat' : chat?.title ?? 'New chat';
+  const title = temporary ? t('Temporary chat') : chat?.title ?? t('New chat');
 
   return (
     <div className={'chatpage' + (sideOpen ? ' side-open' : '')}>
@@ -338,7 +341,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
         onArchive={(c) => api.updateChat(c.id, { archived: !c.archived }).then(() => reloadList())}
         onCopy={(c) => copyChat(c.id)}
         onDelete={async (c) => {
-          if (!confirm(`Delete “${c.title}”? This can't be undone.`)) return;
+          if (!confirm(t('Delete “{title}”? This can’t be undone.', { title: c.title }))) return;
           await api.deleteChat(c.id).catch(() => {});
           if (c.id === activeId) navigate('/chat');
           reloadList();
@@ -351,11 +354,11 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
 
       <div className="chat-main">
         <header className="chat-head">
-          <button className="ghost icon chat-nav-btn" onClick={onOpenNav} aria-label="Menu" title="Menu">
+          <button className="ghost icon chat-nav-btn" onClick={onOpenNav} aria-label={t('Menu')} title={t('Menu')}>
             <Icon name="menu" size={17} />
           </button>
           {!sideOpen && (
-            <button className="ghost icon" onClick={() => setSideOpen(true)} aria-label="Open conversations">
+            <button className="ghost icon" onClick={() => setSideOpen(true)} aria-label={t('Show chats')}>
               <Icon name="sidebar" size={17} />
             </button>
           )}
@@ -366,7 +369,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
             {/* Asking *about* the conversation only makes sense once there is one. */}
             {messages.length > 0 && (
               <button className={'ghost icon' + (asking ? ' on' : '')} onClick={() => setAsking((v) => !v)}
-                aria-label="Ask about this chat" title="Ask about this chat" aria-pressed={asking}>
+                aria-label={t('Ask about this chat')} title={t('Ask about this chat')} aria-pressed={asking}>
                 <Icon name="ask" size={17} />
               </button>
             )}
@@ -374,14 +377,14 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
                 afterwards it would silently throw the conversation away. */}
             {!temporary && messages.length === 0 && (
               <button className="ghost icon" onClick={toggleTemporary}
-                aria-label="Temporary chat" title="Temporary chat — nothing is saved">
+                aria-label={t('Temporary chat')} title={t('Temporary chat, not saved')}>
                 <Icon name="ghost" size={17} />
               </button>
             )}
-            <button className="ghost icon" onClick={newChat} aria-label="New chat" title="New chat">
+            <button className="ghost icon" onClick={newChat} aria-label={t('New chat')} title={t('New chat')}>
               <Icon name="plus" size={17} />
             </button>
-            <button className="ghost icon" aria-label="Chat actions" aria-haspopup="menu"
+            <button className="ghost icon" aria-label={t('Chat actions')} aria-haspopup="menu"
               onClick={(e) => {
                 const anchor = e.currentTarget;
                 setMenuAnchor((cur) => (cur ? null : anchor));
@@ -392,15 +395,15 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
               <AnchoredMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)}>
                 <button disabled={activeId == null || temporary || compacting}
                   onClick={() => { setMenuAnchor(null); continueInNewChat(); }}>
-                  Continue in a new chat
+                  {t('Continue in a new chat')}
                 </button>
                 <button disabled={activeId == null || temporary}
                   onClick={() => { setMenuAnchor(null); if (activeId != null) copyChat(activeId); }}>
-                  Duplicate this chat
+                  {t('Duplicate chat')}
                 </button>
-                <button onClick={() => { setMenuAnchor(null); setModal('memory'); }}>Memory</button>
-                <button onClick={() => { setMenuAnchor(null); setModal('import'); }}>Import a conversation</button>
-                <button onClick={() => { setMenuAnchor(null); setModal('settings'); }}>Chat settings</button>
+                <button onClick={() => { setMenuAnchor(null); setModal('memory'); }}>{t('Memory')}</button>
+                <button onClick={() => { setMenuAnchor(null); setModal('import'); }}>{t('Import chat')}</button>
+                <button onClick={() => { setMenuAnchor(null); setModal('settings'); }}>{t('Chat settings')}</button>
               </AnchoredMenu>
             )}
           </div>
@@ -409,7 +412,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
         {temporary && (
           <div className="temp-banner">
             <Icon name="ghost" size={14} />
-            This chat isn't saved: it leaves no history, and nothing here is remembered.
+            {t('This chat is not saved or remembered.')}
           </div>
         )}
         {err && <div className="err chat-err">{err}</div>}
@@ -417,7 +420,7 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
         {compacting && (
           <div className="temp-banner compacting">
             <Icon name="sparkle" size={14} />
-            Compacting this conversation into a new chat…
+            {t('Compacting into a new chat…')}
           </div>
         )}
 
@@ -445,9 +448,9 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
           attachments={attachments} onAttachments={setAttachments}
           models={models} model={model} onModel={changeModel}
           hint={settings?.dailyChatCostLimit != null && settings.todayChatCost >= settings.dailyChatCostLimit
-            ? 'Daily chat limit reached'
+            ? t('Daily chat limit reached')
             : settings?.dailyTotalCostLimit != null && (settings.todayTotalCost ?? 0) >= settings.dailyTotalCostLimit
-              ? 'Daily total spend limit reached' : undefined}
+              ? t('Daily total limit reached') : undefined}
         />
       </div>
 

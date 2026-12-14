@@ -4,6 +4,7 @@ import { AccountEditModal, AccountsTable, AddAccountModal, PoolCards, personalAc
 import { Segmented } from '../ui';
 import { SkeletonCards, SkeletonTable } from '../Skeleton';
 import { useLiveTopic } from '../live';
+import { t } from '../i18n';
 
 
 export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange: (u: UserDto) => void }) {
@@ -58,30 +59,32 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
     <div className="main-inner">
       <div className="page-head">
         <div>
-          <h1>My Accounts</h1>
+          <h1>{t('My Accounts')}</h1>
           <p className="sub">
-            Your personal accounts — {user.preferGlobalPool ? 'used after the shared pool' : 'tried before the shared pool'}, and kept out of global statistics.
+            {user.preferGlobalPool
+              ? t('Your personal accounts. Used after the shared pool, not in global stats.')
+              : t('Your personal accounts. Tried before the shared pool, not in global stats.')}
           </p>
         </div>
         <div className="page-actions">
-          <label className="order-toggle" title={canToggleOrder ? undefined : 'Routing order is fixed for your role'}>
-            <span className="hint">Try first</span>
+          <label className="order-toggle" title={canToggleOrder ? undefined : t('Routing order is set by your role')}>
+            <span className="hint">{t('Try first')}</span>
             <Segmented<'personal' | 'global'>
               disabled={!canToggleOrder}
               value={user.preferGlobalPool ? 'global' : 'personal'}
               onChange={(v) => setOrder(v === 'global')}
-              options={[{ value: 'personal', label: 'Personal' }, { value: 'global', label: 'Global pool' }]} />
+              options={[{ value: 'personal', label: t('Personal') }, { value: 'global', label: t('Global pool') }]} />
           </label>
-          <button onClick={() => setAdding(true)}>+ Add account</button>
-          <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? 'Refreshing…' : '↻ Refresh limits'}</button>
+          <button onClick={() => setAdding(true)}>{t('+ Add account')}</button>
+          <button className="ghost" disabled={refreshing || !stats} onClick={() => setConfirmRefresh(true)}>{refreshing ? t('Refreshing…') : t('↻ Refresh limits')}</button>
         </div>
       </div>
 
-      {!stats ? (<><SkeletonCards n={3} /><h2>Accounts by priority</h2><SkeletonTable rows={3} cols={6} /></>) : (
+      {!stats ? (<><SkeletonCards n={3} /><h2>{t('Accounts by priority')}</h2><SkeletonTable rows={3} cols={6} /></>) : (
         <>
           {shareErr && <div className="err" role="alert">{shareErr}</div>}
           <PoolCards stats={stats} scope="personal" shared={canUseGlobal ? globalStats : null} />
-          <h2>Accounts by priority</h2>
+          <h2>{t('Accounts by priority')}</h2>
           <AccountsTable accounts={stats.accounts} activeAccountId={stats.activeAccountId} groups={[]} showGroup={false} canManage
             onEdit={setEditing} onToggle={toggle} onRefreshOne={refreshOne} onShare={share} />
         </>

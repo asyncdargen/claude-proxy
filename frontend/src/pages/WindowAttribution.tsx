@@ -3,6 +3,7 @@ import { SERIES_COLORS } from '../Chart';
 import { api, AttributionPeriod, UserDto, WindowAttribution } from '../api';
 import { useLiveRefetch } from '../live';
 import { Icon } from '../ui';
+import { t } from '../i18n';
 import './window-attribution.css';
 
 function percent(value: number): string {
@@ -14,9 +15,9 @@ function approx(value: number): string {
 }
 function timestamp(value: string): string { return new Date(value).toLocaleString(); }
 function contributorName(c: AttributionPeriod['contributors'][number], me: number): string {
-  if (c.userId == null || c.key === 'unattributed') return 'Unattributed';
-  if (c.service) return `${c.username} (service)`;
-  return `${c.username}${c.userId === me ? ' (you)' : ''}`;
+  if (c.userId == null || c.key === 'unattributed') return t('Unattributed');
+  if (c.service) return t('{name} (service)', { name: c.username ?? '' });
+  return c.userId === me ? t('{name} (you)', { name: c.username ?? '' }) : `${c.username}`;
 }
 
 /** Default account: most windows with a current period, then most windows with any data, then freshest reading. */
@@ -54,7 +55,7 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
     return () => observer.disconnect();
   }, [period.points.length > 0]);
   const points = [...period.points].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-  if (!points.length) return <p className="hint attribution-empty">No measured timeline samples.</p>;
+  if (!points.length) return <p className="hint attribution-empty">{t('No samples yet.')}</p>;
   const left = 48, right = width - 12, top = 12, bottom = 188, height = 226;
   const times = points.map((p) => Date.parse(p.ts));
   const first = times[0], last = times[times.length - 1];
@@ -72,7 +73,7 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
   const selected = active == null ? null : points[Math.min(active, points.length - 1)];
   const timeLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return <div ref={container} className="attribution-chart">
-    <svg role="img" aria-label={`${label} cumulative quota`} viewBox={`0 0 ${width} ${height}`} width="100%"
+    <svg role="img" aria-label={t('{window} cumulative quota', { window: label })} viewBox={`0 0 ${width} ${height}`} width="100%"
       onMouseMove={(e) => {
         const bounds = e.currentTarget.getBoundingClientRect();
         if (!bounds.width) return;
@@ -80,7 +81,7 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
         const nearest = times.reduce((best, t, i) => Math.abs(x(t) - px) < Math.abs(x(times[best]) - px) ? i : best, 0);
         setActive(nearest);
       }} onMouseLeave={() => setActive(null)}>
-      <title>{label}: cumulative fractions of one account quota. Time between observations is drawn to scale.</title>
+      <title>{t('{window}: cumulative share of one account quota, time drawn to scale.', { window: label })}</title>
       {[0, maximum / 2, maximum].map((v) => <g key={v}>
         <line x1={left} x2={right} y1={y(v)} y2={y(v)} stroke="var(--border)" />
         <text x={left - 7} y={y(v) + 4} textAnchor="end" fill="var(--muted)" fontSize="10">{percent(v)}</text>
@@ -95,13 +96,13 @@ function AttributionChart({ period, label, user }: { period: AttributionPeriod; 
         : [first, last].map((time, i) => <text key={time} x={x(time)} y={height - 12} textAnchor={i ? 'end' : 'start'} fill="var(--muted)" fontSize="10">{timeLabel(time)}</text>)}
       {selected && <line x1={x(Date.parse(selected.ts))} x2={x(Date.parse(selected.ts))} y1={top} y2={bottom} stroke="var(--text)" strokeDasharray="3 3" />}
     </svg>
-    <label className="attribution-field attribution-scrubber"><span>{label} observation</span>
+    <label className="attribution-field attribution-scrubber"><span>{t('{window} observation', { window: label })}</span>
       <input type="range" min="0" max={points.length - 1} step="1" value={active ?? points.length - 1}
         aria-valuetext={timestamp(points[active ?? points.length - 1]?.ts ?? points[0].ts)}
         onFocus={() => setActive((a) => a ?? points.length - 1)} onChange={(e) => setActive(Number(e.target.value))} />
     </label>
-    {selected && <div className="attribution-tooltip" role="status" aria-label={`${label} observation details`}>
-      <div className="hint">{timestamp(selected.ts)}</div><strong>{percent(selected.total)}</strong> observed total
+    {selected && <div className="attribution-tooltip" role="status" aria-label={t('{window} observation details', { window: label })}>
+      <div className="hint">{timestamp(selected.ts)}</div><strong>{percent(selected.total)}</strong> {t('observed total')}
       {/* biggest share first; the chart layers keep their stable order */}
       {[...period.contributors].sort((a, b) => (selected.values[b.key] ?? 0) - (selected.values[a.key] ?? 0)).map((c) => <div className="attribution-tooltip-row" key={c.key}>
         <span>{contributorName(c, user.id)}</span><strong>{approx(selected.values[c.key] ?? 0)}</strong>
@@ -114,35 +115,35 @@ function PeriodCard({ kind, periods, user, now }: { kind: '5h' | '7d'; periods: 
   const [selected, setSelected] = useState<string | null>(null);
   const period = periods.find((p) => p.id === selected)
     ?? [...periods].reverse().find((p) => p.current) ?? periods[periods.length - 1];
-  const title = kind === '5h' ? '5-hour window' : 'Weekly window';
+  const title = kind === '5h' ? t('5-hour window') : t('Weekly window');
   return <section className="panel attribution-card" aria-label={title}>
     <div className="attribution-card-head">
       <h3>{title}</h3>
-      {period && <label className="attribution-field"><span>{kind === '5h' ? '5-hour period' : 'Weekly period'}</span>
+      {period && <label className="attribution-field"><span>{kind === '5h' ? t('5-hour period') : t('Weekly period')}</span>
         <select value={period.id} onChange={(e) => setSelected(e.target.value)}>
           {[...periods].reverse().map((p) => <option key={p.id} value={p.id}>
-            {p.current ? 'Current' : 'Previous'} · {timestamp(p.startAt)}
+            {p.current ? t('Current') : t('Previous')} · {timestamp(p.startAt)}
           </option>)}
         </select>
       </label>}
     </div>
-    {!period ? <p className="hint attribution-empty">No measured data for this window.</p> : <>
-      <div className="attribution-total"><strong>{percent(period.total)}</strong><span>{period.current ? 'Current reported quota' : 'Observed total'}</span></div>
+    {!period ? <p className="hint attribution-empty">{t('No data for this window.')}</p> : <>
+      <div className="attribution-total"><strong>{percent(period.total)}</strong><span>{period.current ? t('Current reported quota') : t('Observed total')}</span></div>
       <div className="attribution-badges">
-        <span className={`badge ${period.current ? 'active' : 'muted'}`}>{period.current ? 'Current' : 'Previous period'}</span>
-        {period.estimatedBounds && <span className="badge warn">Estimated bounds</span>}
-        {period.partial && <span className="badge warn">Partial history</span>}
+        <span className={`badge ${period.current ? 'active' : 'muted'}`}>{period.current ? t('Current') : t('Previous period')}</span>
+        {period.estimatedBounds && <span className="badge warn">{t('Estimated bounds')}</span>}
+        {period.partial && <span className="badge warn">{t('Partial history')}</span>}
         {period.current && <span className={`badge ${now - Date.parse(period.observedAt) > 600_000 ? 'warn' : 'ok'}`}>
-          {now - Date.parse(period.observedAt) > 600_000 ? 'Stale · over 10 min' : 'Observed recently'}
+          {now - Date.parse(period.observedAt) > 600_000 ? t('Stale · over 10 min') : t('Observed recently')}
         </span>}
       </div>
       <div className="attribution-meta hint">
-        <span>Started {timestamp(period.startAt)}</span>
-        <span>{period.endAt ? `${period.current ? 'Resets' : 'Period ended'} ${timestamp(period.endAt)}` : 'Reset unknown'}</span>
-        <span>Observed {timestamp(period.observedAt)}</span>
+        <span>{t('Started {time}', { time: timestamp(period.startAt) })}</span>
+        <span>{period.endAt ? t(period.current ? 'Resets {time}' : 'Period ended {time}', { time: timestamp(period.endAt) }) : t('Reset unknown')}</span>
+        <span>{t('Observed {time}', { time: timestamp(period.observedAt) })}</span>
       </div>
-      <AttributionChart key={period.id} period={period} label={kind === '5h' ? '5-hour' : 'Weekly'} user={user} />
-      <ul className="attribution-contributors" aria-label={`${title} estimated breakdown`}>
+      <AttributionChart key={period.id} period={period} label={kind === '5h' ? t('5-hour') : t('Weekly')} user={user} />
+      <ul className="attribution-contributors" aria-label={t('{window} estimated breakdown', { window: title })}>
         {period.contributors.map((c) => <li key={c.key}>
           <span><i aria-hidden="true" className="attribution-swatch" style={{ background: contributorColor(c) }} />{contributorName(c, user.id)}</span><strong>{approx(c.amount)}</strong>
         </li>)}
@@ -177,7 +178,7 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
         if (stopped || request.signal.aborted) return;
         setData(result); setUpdatedAt(new Date().toISOString()); setError(null);
       } catch (e) {
-        if (!stopped && !request.signal.aborted) setError(e instanceof Error ? e.message : 'Request failed');
+        if (!stopped && !request.signal.aborted) setError(e instanceof Error ? e.message : t('Request failed'));
       }
     }
     load();
@@ -187,27 +188,27 @@ export function WindowAttributionBlock({ user }: { user: UserDto }) {
   // while the socket is down — only while expanded. Hidden tabs refresh once visible again.
   useLiveRefetch('limits', () => setRefresh((r) => r + 1), { enabled: open, fallbackMs: 30_000, delayMs: 300, minGapMs: 3_000 });
   const account = data?.accounts.find((a) => a.accountId === accountId) ?? defaultAccount(data?.accounts ?? []);
-  return <section className="attribution-block" aria-label="Window attribution">
+  return <section className="attribution-block" aria-label={t('Window attribution')}>
     <div className="section-head">
-      <h2>Window attribution</h2>
+      <h2>{t('Window attribution')}</h2>
       <div className="row attribution-actions">
-        {open && <button className="ghost sm" onClick={() => setRefresh((r) => r + 1)}>Refresh attribution</button>}
+        {open && <button className="ghost sm" onClick={() => setRefresh((r) => r + 1)}>{t('Refresh attribution')}</button>}
         <button className="ghost sm attribution-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Collapse' : 'Expand'}
+          {open ? t('Collapse') : t('Expand')}
           <span className={'attribution-chevron' + (open ? ' open' : '')}><Icon name="chevron-down" size={14} /></span>
         </button>
       </div>
     </div>
     {open && <>
-    {!!data?.accounts.length && <label className="attribution-field attribution-account"><span>Attribution account</span>
+    {!!data?.accounts.length && <label className="attribution-field attribution-account"><span>{t('Attribution account')}</span>
       <select value={account?.accountId} onChange={(e) => setAccountId(Number(e.target.value))}>
         {data.accounts.map((a) => <option key={a.accountId} value={a.accountId}>{a.accountName} · {a.provider} · #{a.accountId}</option>)}
       </select>
     </label>}
-    {updatedAt && <p className="hint">Updated {timestamp(updatedAt)} · Generated {timestamp(data!.generatedAt)} · Refreshes when limits change</p>}
-    {error && <div className="err" role="alert">Could not refresh attribution: {error}.{data && ' Showing last successful data.'}</div>}
-    {!data && !error && <p className="hint" role="status">Loading window attribution…</p>}
-    {data?.accounts.length === 0 && <p className="hint">No shared accounts with quota windows.</p>}
+    {updatedAt && <p className="hint">{t('Updated {updated} · Generated {generated} · Refreshes when limits change', { updated: timestamp(updatedAt), generated: timestamp(data!.generatedAt) })}</p>}
+    {error && <div className="err" role="alert">{data ? t('Could not refresh attribution: {error}. Showing last data.', { error }) : t('Could not refresh attribution: {error}.', { error })}</div>}
+    {!data && !error && <p className="hint" role="status">{t('Loading window attribution…')}</p>}
+    {data?.accounts.length === 0 && <p className="hint">{t('No shared accounts with windows.')}</p>}
     {account && <div className="attribution-grid">
       {(['5h', '7d'] as const).map((kind) => <PeriodCard key={`${account.accountId}:${kind}`} kind={kind}
         periods={account.windows.find((w) => w.kind === kind)?.periods ?? []} user={user} now={now} />)}

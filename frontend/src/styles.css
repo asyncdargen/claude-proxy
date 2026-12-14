@@ -189,6 +189,14 @@ button:focus-visible, .navitem:focus-visible { outline-offset: 1px; }
 }
 .card .label { color: var(--muted); font-size: 12px; font-weight: 500; }
 .card .value { font-size: 26px; font-weight: 700; margin-top: 8px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* a card in a grid track must not push past it: long values (an account e-mail) break instead */
+.cards > .card { min-width: 0; }
+.card .value, .card .hint, .card .label { overflow-wrap: anywhere; }
+/* The daily-limits card (gauge rows) carries an inline min-width that is wider than a track:
+   it spilled over its neighbour. Give it two tracks instead, and let it shrink inside them. */
+.cards > .card:has(> div > .bar) { grid-column: span 2; min-width: 0; }
+/* the figure scales with the screen so "$12345.67" still fits a two-up phone card whole */
+.card .value { font-size: clamp(20px, 1.2vw + 12px, 26px); }
 .card .hint { color: var(--faint); font-size: 11px; margin-top: 4px; }
 
 /* ---- tables ---- */
@@ -339,6 +347,10 @@ select:hover { border-color: var(--accent); }
    active pill (incl. Dark) can never overflow the container and labels stay centered */
 .sidebar-foot .segmented.theme { display: flex; width: 100%; }
 .sidebar-foot .segmented.theme .seg { flex: 1 1 0; min-width: 0; justify-content: center; padding: 5px 4px; gap: 5px; }
+/* the options share the room by their length, not equally: "Светлая"/"Тёмная" need more than
+   "Авто", and with an equal split the Russian labels ran into each other */
+.sidebar-foot .segmented.theme:not(.lang) .seg { flex: 1 1 auto; gap: 4px; }
+.segmented.theme .seg svg { flex: none; }
 
 /* ---- OS connect scripts ---- */
 .connect-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -422,7 +434,7 @@ select:hover { border-color: var(--accent); }
 /* ---- copy block ---- */
 .codeblock {
   position: relative; background: var(--panel-2); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 12px 72px 12px 14px; margin: 8px 0;
+  border-radius: var(--radius-sm); padding: 12px 120px 12px 14px; margin: 8px 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
   word-break: break-all; white-space: pre-wrap; color: var(--text);
 }
@@ -526,8 +538,9 @@ td.totalcell { cursor: default; }
     border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 88%, transparent);
     backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 40;
   }
-  .topbar .tb-brand { font-family: ui-serif, Georgia, serif; font-weight: 600; font-size: 16px; }
-  .topbar .right { margin-left: auto; }
+  .topbar .tb-brand { font-family: ui-serif, Georgia, serif; font-weight: 600; font-size: 16px;
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .right { margin-left: auto; flex: none; }
   .main-scroll { padding: 18px 16px; }
   h1 { font-size: 22px; }
 }
@@ -989,7 +1002,6 @@ td.totalcell { cursor: default; }
   .main-scroll { padding: 16px 12px; }
   .panel { padding: 16px; }
   .card { padding: 14px; }
-  .card .value { font-size: 22px; }
   .section-head, .head-row { gap: 8px; }
   .controlbar { gap: 8px; }
   /* A horizontally scrollable table needs to advertise that it scrolls. */
@@ -1425,5 +1437,215 @@ tr.sub-row > td { background: var(--panel-2); padding: 10px 14px 14px; border-to
 .segmented.lang .lang-short { display: none; font-weight: 600; font-size: 11px; }
 .app.collapsed .sidebar-foot .segmented.lang .lang-short { display: inline; }
 .sidebar-foot .segmented.lang { margin-top: -4px; }
-.login-prefs { position: fixed; top: 14px; right: 14px; }
+.login-prefs { position: fixed; top: 14px; right: 14px; z-index: 5; }
+/* on a phone the card is as wide as the screen: keep the switch's strip clear of it */
+@media (max-width: 640px) {
+  .login-wrap { padding: calc(70px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom)); }
+  .login-prefs { top: calc(14px + env(safe-area-inset-top)); right: 14px; }
+}
 .token-access { display: flex; flex-direction: column; gap: 14px; }
+
+/* ============================================================================
+   Responsive pass: phones (360–430), tablets (~768), laptops (1280–1440), wide.
+   Russian strings run 20–40% longer than English, so anything that sits in a row
+   (segmented controls, page actions, badges, table heads) has to wrap or shrink
+   rather than push the page sideways.
+   ========================================================================== */
+
+/* ---- account tables ---- */
+/* the stacked-card priority: dot and number on one line, centred on each other */
+.prio-tag { white-space: nowrap; }
+.prio-tag .active-dot { vertical-align: middle; margin-top: -2px; }
+/* "• 20m" must not break between the dot and the age — it made every status cell 3 lines tall */
+.freshness { white-space: nowrap; }
+/* Toggle + Edit + ↻ stay on one line in the table; only the personal rows (share-for select +
+   Share) are allowed to wrap, they would otherwise widen the table past a laptop screen. */
+@media (min-width: 1181px) {
+  .row-actions.acct-actions:not(:has(select)) { flex-wrap: nowrap; }
+}
+
+/* A laptop with the sidebar open leaves ~650–850px for the page: too narrow for the account
+   table's columns, which then scrolled sideways with each status squeezed into a sliver. Use the
+   tablet cards there (the collapsed rail gives the table its room back above 1100px). */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .app:not(.collapsed) table.acct-table.rtable, .app:not(.collapsed) table.acct-table.rtable > tbody { display: block; }
+  .app:not(.collapsed) table.acct-table.rtable > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr:last-child { border-bottom: 0; }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; white-space: normal; min-width: 0; text-align: left; }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td[data-label]::before { content: attr(data-label); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.col-md,
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.col-lg,
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.col-xl { display: flex; }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.cell-main,
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.cell-actions,
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.empty { grid-column: 1 / -1; }
+  .app:not(.collapsed) table.acct-table.rtable td.cell-actions .row-actions { justify-content: flex-start; }
+  .app:not(.collapsed) table.acct-table.rtable .only-lg { display: none; }
+  .app:not(.collapsed) table.acct-table.rtable > tbody > tr > td.hide-stack { display: none; }
+  .app:not(.collapsed) table.acct-table.rtable .prio-tag { display: inline; }
+  .app:not(.collapsed) table.acct-table.rtable .win { width: 100%; min-width: 0; }
+  .app:not(.collapsed) table.acct-table.rtable tr.sub-row { display: block; padding: 0; }
+  .app:not(.collapsed) table.acct-table.rtable tr.sub-row > td { display: block; padding: 10px 14px 14px; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .app.collapsed table.acct-table.rtable, .app.collapsed table.acct-table.rtable > tbody { display: block; }
+  .app.collapsed table.acct-table.rtable > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .app.collapsed table.acct-table.rtable > tbody > tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .app.collapsed table.acct-table.rtable > tbody > tr:last-child { border-bottom: 0; }
+  .app.collapsed table.acct-table.rtable > tbody > tr > td { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; white-space: normal; min-width: 0; text-align: left; }
+  .app.collapsed table.acct-table.rtable > tbody > tr > td[data-label]::before { content: attr(data-label); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.col-md,
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.col-lg,
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.col-xl { display: flex; }
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.cell-main,
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.cell-actions,
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.empty { grid-column: 1 / -1; }
+  .app.collapsed table.acct-table.rtable td.cell-actions .row-actions { justify-content: flex-start; }
+  .app.collapsed table.acct-table.rtable .only-lg { display: none; }
+  .app.collapsed table.acct-table.rtable > tbody > tr > td.hide-stack { display: none; }
+  .app.collapsed table.acct-table.rtable .prio-tag { display: inline; }
+  .app.collapsed table.acct-table.rtable .win { width: 100%; min-width: 0; }
+  .app.collapsed table.acct-table.rtable tr.sub-row { display: block; padding: 0; }
+  .app.collapsed table.acct-table.rtable tr.sub-row > td { display: block; padding: 10px 14px 14px; }
+}
+/* the expanded upstream accounts under a card are one full-width block, not a grid cell */
+@media (max-width: 900px) {
+  table.acct-table.rtable > tbody > tr.sub-row { display: block; padding: 0; }
+  table.acct-table.rtable > tbody > tr.sub-row > td { display: block; padding: 10px 14px 14px; }
+}
+@media (max-width: 640px) {
+  table.rtable > tbody > tr.sub-row { display: block; padding: 0; }
+  table.rtable > tbody > tr.sub-row > td { display: block; padding: 10px 12px 12px; }
+  .sub-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- shell ---- */
+@media (max-width: 900px) {
+  /* the drawer is a column of 38px rows: let it scroll on a short phone instead of clipping the
+     footer (theme + language + profile) below the fold */
+  .sidebar { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .sidebar-foot .segmented.theme .seg { min-height: 36px; }
+  .topbar { padding-top: calc(10px + env(safe-area-inset-top)); }
+}
+@media (max-width: 640px) {
+  /* the topbar theme switch keeps its icons only — with the labels (and a long, translated page
+     title) it ran past the screen edge */
+  .topbar .segmented.theme .seg > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .topbar .segmented.theme .seg { position: relative; }
+  .topbar .segmented.theme .seg { padding: 5px 10px; min-height: 34px; }
+  .topbar { gap: 8px; padding-left: 10px; padding-right: 10px; }
+}
+
+/* ---- headers, actions, controls: wrap instead of overflowing ---- */
+.page-head h1 { overflow-wrap: anywhere; }
+.page-actions > button, .panel-tools > button, .head-tools > button { max-width: 100%; }
+.seg { white-space: nowrap; }
+.chart-card-head .t { min-width: 0; overflow-wrap: anywhere; }
+.badge-row .badge, .acct-meta .badge { max-width: 100%; }
+@media (max-width: 640px) {
+  /* buttons in a page's action row share the width two by two rather than one long one under
+     two short ones */
+  .page-actions > button { flex: 1 1 calc(50% - 4px); min-width: 0; white-space: normal; line-height: 1.25; }
+  .controlbar > * { max-width: 100%; }
+  .controlbar .daterange { flex-wrap: wrap; gap: 6px; }
+  .controlbar .daterange button { white-space: nowrap; }
+  /* a segmented row that no longer fits (range presets, connect methods — longer translated)
+     wraps onto a second line; the pill becomes a rounded box so the wrap still reads as one control */
+  .segmented:not(.theme) { max-width: 100%; flex-wrap: wrap; border-radius: 16px; }
+  .segmented:not(.theme) .seg { flex: 0 1 auto; min-width: 0; }
+  .section-head > *, .head-row > * { max-width: 100%; }
+  .tk-card { padding: 14px; }
+  .rs-control { flex-wrap: wrap; }
+  .rs-num { width: 100%; max-width: 200px; }
+  .rs-head .grow { flex-basis: 100%; }
+  dl.review > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .action-list > div { flex-wrap: wrap; }
+}
+
+/* ---- charts never widen the page; an over-wide chart scrolls inside its own panel ---- */
+.chart-row > *, .chart-row .panel { min-width: 0; }
+.chart-row .panel > svg, .panel > .chart, .chart-scroll { max-width: 100%; }
+.main-inner { min-width: 0; }
+.main-scroll { overflow-x: hidden; }
+/* Containing blocks for the visually-hidden bits: a stacked table's thead and every .sr-only are
+   position:absolute, and with no positioned ancestor they were placed against the viewport —
+   far below the fold, where they stretched the *document* past the 100dvh shell. The whole app
+   then scrolled (and rubber-banded on iOS) under its own fixed layout. */
+.main-scroll, .tablewrap, .modal-body { position: relative; }
+
+/* ---- dialogs + the wizard on a phone ---- */
+@media (max-width: 640px) {
+  .modal-head { padding: 14px 16px; gap: 10px; }
+  .modal-head h3 { font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+  .modal-body { padding: 16px; }
+  .modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); gap: 8px; }
+  .modal-foot button { min-width: 0; flex: 1 1 calc(50% - 4px); white-space: normal; line-height: 1.25; }
+  .x { min-width: 38px; min-height: 38px; }
+  /* step tabs: one scrolling strip instead of a wrapped block eating half the sheet */
+  .wizard-top { flex-wrap: nowrap; }
+  .wizard-steps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1 1 auto; padding: 2px; margin: -2px; }
+  .wizard-steps::-webkit-scrollbar { display: none; }
+  .wizard-steps li { flex: none; }
+  .wizard-steps button { min-height: 36px; }
+  .modal-body > .wizard > .wizard-top { padding: 10px 16px; }
+  .modal-body > .wizard > .wizard-body { padding: 14px 16px 16px; }
+  .modal-body > .wizard > .wizard-err { margin: 0 16px 10px; }
+  .modal-body > .wizard > .wizard-foot { padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .wizard-foot button { min-width: 0; }
+  .grid-host { grid-template-columns: minmax(0, 1fr) 90px; }
+}
+
+/* The Settings wizard's sticky tab bar paints upward to cover the scroller's top padding while
+   stuck — 40px of it also covered the last line of the page subtitle at rest. Paint exactly the
+   padding, and keep the header that much clear of the panel. */
+.panel > .wizard > .wizard-top { box-shadow: 0 -26px 0 0 var(--panel); }
+.page-head:has(~ .panel > .wizard) { margin-bottom: 30px; }
+@media (max-width: 900px) {
+  /* .panel pads 16px here: the edge-to-edge bars follow it */
+  .panel > .wizard > .wizard-top { margin: -16px -16px 0; padding: 10px 16px; box-shadow: 0 -16px 0 0 var(--panel); }
+  .panel > .wizard > .wizard-foot { margin: 0 -16px -16px; padding: 12px 16px; flex-wrap: wrap; }
+  .page-head:has(~ .panel > .wizard) { margin-bottom: 20px; }
+}
+
+/* ---- chat on a phone: one compact header row ---- */
+/* a block, not a flex row: text-overflow only works on the title's own line box */
+.chat-title { flex: 1 1 auto; display: block; }
+.chat-title > svg { vertical-align: -2px; margin-right: 7px; }
+.msg-actions { flex-wrap: wrap; }
+.msg-actions .meta { white-space: nowrap; }
+@media (max-width: 900px) {
+  .chat-head { gap: 4px; padding: 6px 8px; padding-top: calc(6px + env(safe-area-inset-top)); }
+  .chat-head > button.icon, .chat-head-right > button.icon { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  /* five framed squares in a row read as a toolbar, not a title bar: frameless on a phone */
+  .chat-head button.ghost.icon:not(.on) { border-color: transparent; }
+  .chat-head-right { gap: 2px; flex: none; }
+  .chat-title { padding: 0 4px; }
+  .chat-side-top { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .row-menu-btn { min-width: 32px; min-height: 32px; top: 4px; }
+  .row-menu button, .row-menu.floating button { min-height: 40px; }
+  .chat-side-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 400px) {
+  .chat-title { font-size: 14px; }
+}
+
+/* ---- touch: tap targets ≥ 36px wherever a fine pointer isn't available ---- */
+@media (pointer: coarse) {
+  button.sm, .seg, .chip, .pager button, .copybtn, .msg-actions .act, .modelpick-btn { min-height: 36px; }
+  .iconbtn, .send, .jump-bottom { min-width: 38px; min-height: 38px; }
+  .refresh-btn { min-width: 38px; }
+  .check .box { width: 20px; height: 20px; }
+  .check { min-height: 36px; }
+  .legend .lg { padding: 6px 0; }
+  details.disclosure > summary, details.form-advanced > summary { min-height: 36px; }
+}
+
+/* ---- wide screens: let data-heavy pages use the room ---- */
+@media (min-width: 1680px) {
+  .main-inner { max-width: 1320px; }
+  .page-skeleton { max-width: 1320px; }
+}
+
+.card .value.value-text { font-size: 20px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .card .value.value-text { font-size: 17px; } }

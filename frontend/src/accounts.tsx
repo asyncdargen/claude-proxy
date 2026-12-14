@@ -4,6 +4,7 @@
 import { Fragment, ReactNode, useEffect, useState } from 'react';
 import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, UpstreamDailyDto, UpstreamQuotaDto, UpstreamSubAccountDto, WindowLimitDto } from './api';
 import { fmtDate, ListSearch, Modal, NumberInput, Pager, Segmented, SortTh, Switch, usePaged, useSort, Wizard, WizardStep } from './ui';
+import { plural, t } from './i18n';
 
 /** The scope-specific API calls a table/modal needs. Bound to the global or personal endpoints. */
 export interface AccountApi {
@@ -39,14 +40,14 @@ export function ShareControl({ a, onShare }: { a: AccountDto; onShare: (until: s
   const [hours, setHours] = useState(4);
   const until = a.sharedUntil && new Date(a.sharedUntil) > new Date() ? new Date(a.sharedUntil) : null;
   if (until) {
-    return <button className="sm ghost" title={`Shared with the pool until ${until.toLocaleString()}`} onClick={() => onShare(null)}>Stop sharing</button>;
+    return <button className="sm ghost" title={t('Lent to the shared pool until {time}', { time: until.toLocaleString() })} onClick={() => onShare(null)}>{t('Stop sharing')}</button>;
   }
   return (
     <>
-      <select className="sm" value={hours} onChange={(e) => setHours(+e.target.value)} title="How long to share this account with the pool" aria-label="Share for">
-        {SHARE_HOURS.map((o) => <option key={o.h} value={o.h}>{o.label}</option>)}
+      <select className="sm" value={hours} onChange={(e) => setHours(+e.target.value)} title={t('How long to share with the pool')} aria-label={t('Share for')}>
+        {SHARE_HOURS.map((o) => <option key={o.h} value={o.h}>{t(o.label)}</option>)}
       </select>
-      <button className="sm ghost" onClick={() => onShare(new Date(Date.now() + hours * 3600_000).toISOString())}>Share</button>
+      <button className="sm ghost" onClick={() => onShare(new Date(Date.now() + hours * 3600_000).toISOString())}>{t('Share to pool')}</button>
     </>
   );
 }
@@ -75,15 +76,15 @@ export function freshnessOf(iso: string | null | undefined, now: number = Date.n
 
 /** The same age in as few characters as possible: "now", "4m", "2h", "3d". */
 export function fmtAgoShort(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return 'never';
+  if (!iso) return t('never');
   const m = Math.floor(Math.max(0, now - new Date(iso).getTime()) / 60_000);
-  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+  return m < 1 ? t('now') : m < 60 ? t('{n}m', { n: m }) : m < 1440 ? t('{n}h', { n: Math.floor(m / 60) }) : t('{n}d', { n: Math.floor(m / 1440) });
 }
 
 export function fmtAgo(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return 'never updated';
+  if (!iso) return t('never updated');
   const age = Math.max(0, now - new Date(iso).getTime());
-  return age < 60_000 ? 'updated just now' : `updated ${fmtDuration(age)} ago`;
+  return age < 60_000 ? t('updated just now') : t('updated {ago} ago', { ago: fmtDuration(age) });
 }
 
 /** Whether a manual refresh makes sense: not within a minute of the last reading. */
@@ -100,10 +101,10 @@ function useNow(everyMs = 15_000): number {
 }
 
 const FRESH_LABEL: Record<Freshness, string> = {
-  fresh: 'live — updated in the last 10 minutes',
+  fresh: 'live, updated in the last 10 min',
   recent: 'updated within the hour',
-  stale: 'stale — no reading for over an hour',
-  never: 'no limit reading yet',
+  stale: 'stale, no reading for over an hour',
+  never: 'no reading yet',
 };
 
 function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
@@ -111,10 +112,10 @@ function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
   if (a.type === 'API_KEY' && !a.upstream) return null;
   const at = a.type === 'API_KEY' ? a.upstream?.fetchedAt : a.limitsUpdatedAt;
   const f = freshnessOf(at, now);
-  const exact = at ? new Date(at).toLocaleString() : 'never';
+  const exact = at ? new Date(at).toLocaleString() : t('never');
   return (
-    <span className="freshness" title={`Limits ${FRESH_LABEL[f]}, ${fmtAgo(at, now)}\nLast reading: ${exact}`}>
-      <span className={`fresh-dot ${f}`} aria-label={f} />
+    <span className="freshness" title={t('Limits: {state}, {ago}\nLast reading: {time}', { state: t(FRESH_LABEL[f]), ago: fmtAgo(at, now), time: exact })}>
+      <span className={`fresh-dot ${f}`} aria-label={t(f)} />
       <span className="hint">{fmtAgoShort(at, now)}</span>
     </span>
   );
@@ -123,7 +124,7 @@ function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
 /* ---------------------------------------------------------------- cells */
 
 function WindowCell({ w, isApi, overage }: { w: WindowLimitDto | null; isApi: boolean; overage?: OverageDto | null }) {
-  if (isApi) return <span className="hint">n/a</span>;
+  if (isApi) return <span className="hint">{t('n/a')}</span>;
   if (!w || (w.usageFraction == null && w.resetAt == null && w.status !== 'REJECTED')) {
     return <span className="hint">—</span>;
   }
@@ -135,15 +136,15 @@ function WindowCell({ w, isApi, overage }: { w: WindowLimitDto | null; isApi: bo
   const withCredits = overage?.weeklyWithOverage;
   const showCredits = withCredits != null && frac >= 0.99;
   return (
-    <div className={w.stale ? 'win stale' : 'win'} title={w.stale ? 'Relayed reading is old: the other proxy has not observed this window recently' : undefined}>
+    <div className={w.stale ? 'win stale' : 'win'} title={w.stale ? t('Stale reading from the other proxy') : undefined}>
       <div className="win-top">
-        <span>{hasPct ? fmtPct(frac) : (w.status === 'REJECTED' ? 'limited' : '—')}</span>
-        <span>reset <b>{fmtReset(w.resetAt)}</b></span>
+        <span>{hasPct ? fmtPct(frac) : (w.status === 'REJECTED' ? t('limited') : '—')}</span>
+        <span>{t('reset')} <b>{fmtReset(w.resetAt)}</b></span>
       </div>
       <div className="bar"><span style={{ width: `${Math.round(frac * 100)}%` }} /></div>
       {showCredits && (
-        <div className="win-top" style={{ marginTop: 2 }} title="Weekly usage including paid credits: the subscription window is full, credits are covering the rest.">
-          <span className="hint">with credits</span>
+        <div className="win-top" style={{ marginTop: 2 }} title={t('Weekly usage including paid credits. The window is full; credits cover the rest.')}>
+          <span className="hint">{t('with credits')}</span>
           <b className="hint">{fmtPct(withCredits!)}</b>
         </div>
       )}
@@ -160,12 +161,14 @@ const SUB_PLAN: Record<string, AccountKind> = { pro: 'PRO', max: 'MAX', ultra: '
 function UsdCell({ d }: { d: UpstreamDailyDto }) {
   if (d.limitUsd == null) return null;
   const frac = d.limitUsd > 0 ? Math.min(1, d.usedUsd / d.limitUsd) : 1;
-  const total = d.totalLimitUsd != null ? `\nAll sources: ${fmtUsd(d.totalUsedUsd ?? 0)} / ${fmtUsd(d.totalLimitUsd)}` : '';
+  const lines = [t('Daily USD limit of this key on the other proxy (UTC day)')];
+  if (d.totalLimitUsd != null) lines.push(t('All sources: {used} / {limit}', { used: fmtUsd(d.totalUsedUsd ?? 0), limit: fmtUsd(d.totalLimitUsd) }));
+  if (d.exhausted) lines.push(t("Limit reached: only the key owner's personal accounts serve"));
   return (
-    <div className="win usd" title={`Daily USD limit of this key on the other proxy (UTC day)${total}${d.exhausted ? '\nLimit reached: only the key owner\'s personal accounts serve there' : ''}`}>
+    <div className="win usd" title={lines.join('\n')}>
       <div className="win-top">
         <span><b>{fmtUsd(d.usedUsd)}</b> / {fmtUsd(d.limitUsd)}</span>
-        <span>reset <b>{fmtReset(d.resetAt)}</b></span>
+        <span>{t('reset')} <b>{fmtReset(d.resetAt)}</b></span>
       </div>
       <div className={d.exhausted ? 'bar full' : 'bar'}><span style={{ width: `${Math.round(frac * 100)}%` }} /></div>
     </div>
@@ -173,20 +176,20 @@ function UsdCell({ d }: { d: UpstreamDailyDto }) {
 }
 
 function subPlanBadge(s: UpstreamSubAccountDto) {
-  if (s.type === 'proxy') return <span className="badge muted" title="A key to yet another claude-proxy">proxy</span>;
-  if (s.type === 'api_key') return <span className="badge muted">API key</span>;
+  if (s.type === 'proxy') return <span className="badge muted" title={t('Key to another claude-proxy')}>{t('proxy')}</span>;
+  if (s.type === 'api_key') return <span className="badge muted">{t('API key')}</span>;
   const k = s.plan ? SUB_PLAN[s.plan] : undefined;
-  return k ? <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span> : null;
+  return k ? <span className={`badge plan plan-${k.toLowerCase()}`} title={t(KIND_HINT[k])}>{t(KIND_LABEL[k])}</span> : null;
 }
 
 /** One window of a sub-account on a single line: label, bar, percent, time to reset. */
 function MiniWin({ label, w, unlimited }: { label: string; w: WindowLimitDto | null | undefined; unlimited?: boolean }) {
   const f = w?.usageFraction;
   return (
-    <div className={w?.stale ? 'mini-win stale' : 'mini-win'} title={w?.resetAt ? `${label} window resets in ${fmtReset(w.resetAt)}` : undefined}>
+    <div className={w?.stale ? 'mini-win stale' : 'mini-win'} title={w?.resetAt ? t('{window} window resets in {time}', { window: label, time: fmtReset(w.resetAt) }) : undefined}>
       <span className="mini-label">{label}</span>
       {unlimited
-        ? <span className="hint mini-none">no limit</span>
+        ? <span className="hint mini-none">{t('no limit')}</span>
         : <>
             <div className="bar"><span style={{ width: `${Math.round((f ?? 0) * 100)}%` }} /></div>
             <span className="mini-pct">{f != null ? fmtPct(f) : '—'}</span>
@@ -201,21 +204,21 @@ function UpstreamAccounts({ q }: { q: UpstreamQuotaDto }) {
   return (
     <div className="upstream-subs">
       {q.accounts.length === 0
-        ? <div className="hint">The key reaches no account there.</div>
+        ? <div className="hint">{t('No accounts reachable with this key.')}</div>
         : (
           <div className="sub-grid">
             {q.accounts.map((s, i) => (
               <div key={i} className={s.available ? 'sub-card' : 'sub-card off'}>
                 <div className="sub-card-head">
-                  {s.next && <span className="active-dot" title="The account the other proxy would pick next" aria-label="next" />}
-                  <span className="trunc sub-name" title={s.name ?? undefined}>{s.name ?? <span className="hint">account {i + 1}</span>}</span>
+                  {s.next && <span className="active-dot" title={t('Picked next by the other proxy')} aria-label={t('next')} />}
+                  <span className="trunc sub-name" title={s.name ?? undefined}>{s.name ?? <span className="hint">{t('account {n}', { n: i + 1 })}</span>}</span>
                   {subPlanBadge(s)}
-                  {s.scope === 'personal' && <span className="badge muted">personal</span>}
+                  {s.scope === 'personal' && <span className="badge muted">{t('personal')}</span>}
                   <span className="grow" />
-                  <span className={s.available ? 'sub-state ok' : 'sub-state'}>{s.available ? 'free' : 'busy'}</span>
+                  <span className={s.available ? 'sub-state ok' : 'sub-state'}>{s.available ? t('free') : t('busy')}</span>
                 </div>
-                <MiniWin label="5h" w={s.fiveHour} unlimited={s.plan === 'ultra' && !s.fiveHour} />
-                <MiniWin label="7d" w={s.weekly} />
+                <MiniWin label={t('5h')} w={s.fiveHour} unlimited={s.plan === 'ultra' && !s.fiveHour} />
+                <MiniWin label={t('7d')} w={s.weekly} />
               </div>
             ))}
           </div>
@@ -228,31 +231,31 @@ function UpstreamAccounts({ q }: { q: UpstreamQuotaDto }) {
 function upstreamBadge(a: AccountDto) {
   const q = a.upstream;
   if (!q) return null;
-  if (q.daily?.exhausted) return <span className="badge bad" title="The other proxy's daily USD limit for this key is reached">$ limit reached</span>;
-  if (q.fetchedAt && q.totalAccounts > 0 && q.availableAccounts === 0) return <span className="badge warn" title="No account behind this key has room right now">pool busy</span>;
-  if (q.error) return <span className="badge warn" title={q.error}>usage n/a</span>;
+  if (q.daily?.exhausted) return <span className="badge bad" title={t('Daily USD limit of this key reached on the other proxy')}>{t('$ limit reached')}</span>;
+  if (q.fetchedAt && q.totalAccounts > 0 && q.availableAccounts === 0) return <span className="badge warn" title={t('No account behind this key has room')}>{t('pool busy')}</span>;
+  if (q.error) return <span className="badge warn" title={q.error}>{t('usage n/a')}</span>;
   return null;
 }
 
 /** Plan badge for subscriptions, request profile for API keys. */
 /** "proxy · gateway" / "proxy · routing": which datapath of the other claude-proxy the key belongs to. */
-const proxyLabel = (a: AccountDto) => `proxy · ${a.upstream?.source === 'routing' ? 'routing' : 'gateway'}`;
+const proxyLabel = (a: AccountDto) => (a.upstream?.source === 'routing' ? t('proxy · routing') : t('proxy · gateway'));
 
 /**
  * What kind of account a row is, in a word or two: a key to another claude-proxy, a key to
  * Anthropic's own API, a key to some other API, or a subscription by its plan.
  */
 function planBadge(a: AccountDto) {
-  if (a.upstream) return <span className="badge muted" title="A key to another claude-proxy: its windows and USD limit are read from that proxy's usage endpoint">{proxyLabel(a)}</span>;
+  if (a.upstream) return <span className="badge muted" title={t("Key to another claude-proxy; windows and USD limit come from its usage endpoint")}>{proxyLabel(a)}</span>;
   if (a.type === 'API_KEY') {
     const mode = MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE'];
     return a.baseUrl
-      ? <span className="badge muted" title={`API key for ${hostOf(a.baseUrl) ?? a.baseUrl} (${mode} profile) — billed per token, no subscription windows`}>API key</span>
-      : <span className="badge muted" title={`Anthropic API key (${mode} profile) — billed per token, no subscription windows`}>Claude API key</span>;
+      ? <span className="badge muted" title={t('API key for {host}, {mode} profile. Billed per token, no windows.', { host: hostOf(a.baseUrl) ?? a.baseUrl, mode })}>{t('API key')}</span>
+      : <span className="badge muted" title={t('Anthropic API key, {mode} profile. Billed per token, no windows.', { mode })}>{t('Claude API key')}</span>;
   }
   const k = a.kind ?? 'NONE';
-  if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'OAuth token' : 'Subscription'}</span>;
-  return <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span>;
+  if (k === 'NONE') return <span className="badge muted" title={t('{type}, plan not set', { type: a.type.toLowerCase() })}>{a.type === 'OAUTH_STATIC' ? t('OAuth token') : t('Subscription')}</span>;
+  return <span className={`badge plan plan-${k.toLowerCase()}`} title={t(KIND_HINT[k])}>{t(KIND_LABEL[k])}</span>;
 }
 
 /** What an API key talks to, in place of the two window columns it does not have. */
@@ -262,8 +265,8 @@ function ApiUpstreamCell({ a }: { a: AccountDto }) {
     <div className="api-upstream">
       <span className="mono">{host ?? 'api.anthropic.com'}</span>
       <span className="hint">{a.upstream
-        ? (a.upstream.error ?? 'reading quotas…')
-        : `${a.apiAuthStyle === 'BEARER' ? 'bearer token' : 'x-api-key'} · key checked every probe, no windows`}</span>
+        ? (a.upstream.error ?? t('reading quotas…'))
+        : t('{auth} · key checked on each probe, no windows', { auth: a.apiAuthStyle === 'BEARER' ? t('bearer token') : 'x-api-key' })}</span>
     </div>
   );
 }
@@ -274,16 +277,16 @@ function healthBadge(a: AccountDto) {
   // an API key that fails its check is not a refresh problem — there is nothing to refresh
   const label = !a.enabled ? 'disabled' : limited ? 'limited'
     : a.type === 'API_KEY' && a.health !== 'OK' ? 'key rejected' : a.health.toLowerCase().replace('_', ' ');
-  return <span className={`badge ${cls}`}>{label}</span>;
+  return <span className={`badge ${cls}`}>{t(label)}</span>;
 }
 
 /** Why Anthropic says paid credits are unavailable, in words an operator can act on. */
 const CREDIT_REASON: Record<string, string> = {
-  free: 'plan has no usage credits',
+  free: 'plan has no credits',
   preference: 'turned off for this account',
   extra_usage_disabled: 'disabled by the organization',
-  org_level_disabled: 'disabled at the organization level',
-  network_error: 'Anthropic could not report credit state',
+  org_level_disabled: 'disabled at organization level',
+  network_error: 'Anthropic did not report credit state',
 };
 
 /**
@@ -297,31 +300,31 @@ function creditsBadge(a: AccountDto) {
   // Anthropic reports the credit allowance either as its own window (`overage-utilization`,
   // what live traffic carries) or as a monthly budget; prefer the more specific one.
   const monthly = o.monthlyUtilization ?? o.utilization;
-  const budget = monthly != null ? `\nCredit allowance spent: ${fmtPct(monthly)}` : '';
-  const channel = o.channelUtilization != null ? `\nThis channel: ${fmtPct(o.channelUtilization)}` : '';
-  const reset = o.resetAt ? `\nBudget resets ${fmtReset(o.resetAt)}` : '';
+  const budget = monthly != null ? '\n' + t('Credits spent: {pct}', { pct: fmtPct(monthly) }) : '';
+  const channel = o.channelUtilization != null ? '\n' + t('This channel: {pct}', { pct: fmtPct(o.channelUtilization) }) : '';
+  const reset = o.resetAt ? '\n' + t('Budget resets in {time}', { time: fmtReset(o.resetAt) }) : '';
   // Credits keep the upstream serving, but the pool still drops an account past its threshold
   // unless it opted into fallback — so say so, or the account looks unusable for no reason.
   const skipped = !a.overThreshold && (a.usageFraction ?? 0) >= a.threshold
-    ? '\n\nThe pool is skipping this account: it is over its threshold and not opted into fallback. Turn on "Over-threshold fallback" in Edit to keep routing to it (on credits).'
+    ? '\n\n' + t('The pool skips this account: over its threshold without fallback. Turn on "Over-threshold fallback" in Edit to keep using it.')
     : '';
   if (o.inUse) {
     return (
-      <span className="badge warn" title={`Subscription window is spent — requests are being served from paid credits, at API rates.${budget}${channel}${reset}${skipped}`}>
-        on credits{monthly != null ? ` ${fmtPct(monthly)}` : ''}
+      <span className="badge warn" title={t('Window spent: requests are paid from credits at API rates.') + budget + channel + reset + skipped}>
+        {monthly != null ? t('on credits {pct}', { pct: fmtPct(monthly) }) : t('on credits')}
       </span>
     );
   }
   if (monthly != null && monthly > 0) {
     return (
-      <span className="badge muted" title={`Paid credits available, partly spent this period.${budget}${channel}${reset}`}>
-        credits {fmtPct(monthly)}
+      <span className="badge muted" title={t('Credits available, partly spent this period.') + budget + channel + reset}>
+        {t('credits {pct}', { pct: fmtPct(monthly) })}
       </span>
     );
   }
-  const reason = o.disabledReason ? CREDIT_REASON[o.disabledReason] ?? o.disabledReason : null;
+  const reason = o.disabledReason ? (CREDIT_REASON[o.disabledReason] ? t(CREDIT_REASON[o.disabledReason]) : o.disabledReason) : null;
   if (reason) {
-    return <span className="badge muted" title={`No paid credits: ${reason}. The account stops at its subscription limit.`}>no credits</span>;
+    return <span className="badge muted" title={t('No paid credits: {reason}. The account stops at its limit.', { reason })}>{t('no credits')}</span>;
   }
   return null;
 }
@@ -333,10 +336,10 @@ function graceBadge(a: AccountDto) {
   const active = (g.fiveHourUtilization ?? 0) > 0 || (g.weeklyUtilization ?? 0) > 0;
   if (!active) return null;
   const parts = [
-    g.fiveHourUtilization != null ? `5h: ${fmtPct(g.fiveHourUtilization)}` : null,
-    g.weeklyUtilization != null ? `7d: ${fmtPct(g.weeklyUtilization)}` : null,
+    g.fiveHourUtilization != null ? `${t('5h')}: ${fmtPct(g.fiveHourUtilization)}` : null,
+    g.weeklyUtilization != null ? `${t('7d')}: ${fmtPct(g.weeklyUtilization)}` : null,
   ].filter(Boolean).join(' · ');
-  return <span className="badge muted" title={`Running on Anthropic's grace allowance past the window limit (free, unlike credits).\n${parts}`}>grace</span>;
+  return <span className="badge muted" title={t("On Anthropic's free grace allowance past the window limit.\n{parts}", { parts })}>{t('grace')}</span>;
 }
 
 /* ---------------------------------------------------------------- summary cards */
@@ -352,13 +355,13 @@ const fmtPct = (n: number) => `${Math.round(n * 100)}%`;
 function HeadroomCard({ label, s }: { label: ReactNode; s: PoolStats }) {
   const capPct = s.totalEffectiveCapacity > 0 ? s.totalEffectiveRemaining / s.totalEffectiveCapacity : 0;
   const wkPct = s.totalWeeklyCapacity > 0 ? s.totalWeeklyRemaining / s.totalWeeklyCapacity : 0;
-  const title = `5h: ${Math.round(capPct * 100)}% of capacity left\n`
-    + (s.totalWeeklyCapacity > 0 ? `weekly: ${Math.round(wkPct * 100)}% of capacity left` : 'weekly: n/a');
+  const title = t('5h: {pct} of capacity left', { pct: fmtPct(capPct) }) + '\n'
+    + (s.totalWeeklyCapacity > 0 ? t('weekly: {pct} of capacity left', { pct: fmtPct(wkPct) }) : t('weekly: n/a'));
   return (
     <div className="card" title={title}>
       <div className="label">{label}</div>
-      <div className="value">{fmtPct(s.totalEffectiveRemaining)} <small className="hint" style={{ fontSize: 13 }}>/ {fmtPct(s.totalEffectiveCapacity)} (5h)</small></div>
-      <div className="hint">{s.totalWeeklyCapacity > 0 ? `weekly: ${fmtPct(s.totalWeeklyRemaining)} / ${fmtPct(s.totalWeeklyCapacity)} left` : 'weekly: n/a'}</div>
+      <div className="value">{fmtPct(s.totalEffectiveRemaining)} <small className="hint" style={{ fontSize: 13 }}>/ {fmtPct(s.totalEffectiveCapacity)} ({t('5h')})</small></div>
+      <div className="hint">{s.totalWeeklyCapacity > 0 ? t('weekly: {left} / {cap} left', { left: fmtPct(s.totalWeeklyRemaining), cap: fmtPct(s.totalWeeklyCapacity) }) : t('weekly: n/a')}</div>
     </div>
   );
 }
@@ -372,10 +375,10 @@ function ActiveSessionsCard({ s, scope }: { s: PoolStats; scope: Scope }) {
   const total = s.activeProxySessions + s.activeRoutingSessions;
   return (
     <div className="card">
-      <div className="label">{scope === 'personal' ? 'My active sessions' : 'Active sessions'}</div>
+      <div className="label">{scope === 'personal' ? t('My active sessions') : t('Active sessions')}</div>
       <div className="value">{total}</div>
-      <div className="hint">{s.activeProxySessions} proxy · {s.activeRoutingSessions} routing</div>
-      <div className="hint">{total === 0 ? 'nothing streaming' : 'streaming from Anthropic now'}</div>
+      <div className="hint">{t('{proxy} proxy · {routing} routing', { proxy: s.activeProxySessions, routing: s.activeRoutingSessions })}</div>
+      <div className="hint">{total === 0 ? t('nothing streaming') : t('streaming from Anthropic now')}</div>
     </div>
   );
 }
@@ -384,28 +387,28 @@ export function PoolCards({ stats, scope, shared }: { stats: PoolStats; scope: S
   const activeName = stats.activeAccountId ? stats.accounts.find((a) => a.id === stats.activeAccountId)?.name ?? `#${stats.activeAccountId}` : '—';
   return (
     <div className="cards" style={{ marginTop: 18 }}>
-      <div className="card"><div className="label">{scope === 'personal' ? 'My accounts healthy' : 'Accounts healthy'}</div><div className="value">{stats.healthyAccounts}/{stats.totalAccounts}</div></div>
-      <div className="card"><div className="label">Active now</div><div className="value" style={{ fontSize: 20 }}>{activeName}</div></div>
-      <HeadroomCard label="Pool headroom" s={stats} />
+      <div className="card"><div className="label">{scope === 'personal' ? t('My accounts healthy') : t('Accounts healthy')}</div><div className="value">{stats.healthyAccounts}/{stats.totalAccounts}</div></div>
+      <div className="card"><div className="label">{t('Active now')}</div><div className="value value-text">{activeName}</div></div>
+      <HeadroomCard label={t('Pool headroom')} s={stats} />
       <ActiveSessionsCard s={stats} scope={scope} />
       <div className="card">
-        <div className="label">Total cost</div>
+        <div className="label">{t('Total cost')}</div>
         <div className="value">{fmtUsd(stats.totalCost)}</div>
-        <div className="hint">{fmtTokens(stats.totalInputTokens)} in / {fmtTokens(stats.totalOutputTokens)} out</div>
-        <div className="hint">{fmtTokens(stats.totalCacheReadTokens)} cache-r / {fmtTokens(stats.totalCacheWriteTokens)} cache-w</div>
+        <div className="hint">{t('{in} in / {out} out', { in: fmtTokens(stats.totalInputTokens), out: fmtTokens(stats.totalOutputTokens) })}</div>
+        <div className="hint">{t('{read} cache-r / {write} cache-w', { read: fmtTokens(stats.totalCacheReadTokens), write: fmtTokens(stats.totalCacheWriteTokens) })}</div>
       </div>
       <div className="card">
-        <div className="label">Next reset</div>
-        <div className="value" style={{ fontSize: 18 }}>5h: {fmtReset(stats.nextFiveHourReset)}</div>
-        <div className="hint">weekly: {fmtReset(stats.nextWeeklyReset)}</div>
+        <div className="label">{t('Next reset')}</div>
+        <div className="value" style={{ fontSize: 18 }}>{t('5h: {time}', { time: fmtReset(stats.nextFiveHourReset) })}</div>
+        <div className="hint">{t('weekly: {time}', { time: fmtReset(stats.nextWeeklyReset) })}</div>
       </div>
       {shared && (
         <>
-          <HeadroomCard label={<>Shared pool <span className="badge muted">global</span></>} s={shared} />
+          <HeadroomCard label={<>{t('Shared pool')} <span className="badge muted">{t('global')}</span></>} s={shared} />
           <div className="card">
-            <div className="label">Shared reset <span className="badge muted">global</span></div>
-            <div className="value" style={{ fontSize: 18 }}>5h: {fmtReset(shared.nextFiveHourReset)}</div>
-            <div className="hint">weekly: {fmtReset(shared.nextWeeklyReset)}</div>
+            <div className="label">{t('Shared reset')} <span className="badge muted">{t('global')}</span></div>
+            <div className="value" style={{ fontSize: 18 }}>{t('5h: {time}', { time: fmtReset(shared.nextFiveHourReset) })}</div>
+            <div className="hint">{t('weekly: {time}', { time: fmtReset(shared.nextWeeklyReset) })}</div>
           </div>
         </>
       )}
@@ -426,7 +429,7 @@ function TokenTooltip({ h }: { h: HoverState }) {
   const above = typeof window !== 'undefined' && h.y > window.innerHeight - 200;
   const top = above ? h.y - 200 : h.y + 16;
   const row = (label: string, val: string, cls = '') => (
-    <div className={`tp-row ${cls}`.trim()}><span>{label}</span><b>{val}</b></div>
+    <div className={`tp-row ${cls}`.trim()}><span>{t(label)}</span><b>{val}</b></div>
   );
   return (
     <div className="tokpop" style={{ left, top }}>
@@ -476,16 +479,16 @@ function Chips<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
 }) {
   return (
-    <div className="chip-group" role="group" aria-label={label}>
+    <div className="chip-group" role="group" aria-label={t(label)}>
       {options.map((o) => (
         <button key={o.value} type="button" className={'chip' + (o.value === value ? ' on' : '')}
-          aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>
+          aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{t(o.label)}</button>
       ))}
     </div>
   );
 }
 
-export function AccountsTable({ accounts, activeAccountId = null, groups, showGroup, showOwner = false, canManage, onEdit, onToggle, onRefreshOne, onShare, emptyText = 'No accounts yet.' }: {
+export function AccountsTable({ accounts, activeAccountId = null, groups, showGroup, showOwner = false, canManage, onEdit, onToggle, onRefreshOne, onShare, emptyText }: {
   accounts: AccountDto[];
   activeAccountId?: number | null;
   groups: GroupDto[];
@@ -527,8 +530,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
       {accounts.length >= TOOLBAR_MIN && (
         <div className="list-toolbar acct-toolbar">
           <ListSearch value={list.q} onChange={list.setQ}
-            placeholder={showOwner ? 'Search name, owner…' : showGroup ? 'Search name, group…' : 'Search accounts…'}
-            count={narrowed ? `${list.matched} of ${accounts.length}` : `${accounts.length} accounts`} />
+            placeholder={showOwner ? t('Search name, owner…') : showGroup ? t('Search name, group…') : t('Search accounts…')}
+            count={narrowed ? t('{n} of {total}', { n: list.matched, total: accounts.length }) : `${accounts.length} ${plural(accounts.length, 'account', 'accounts', ['аккаунт', 'аккаунта', 'аккаунтов'])}`} />
           <Chips<HealthFilter> label="Health" value={filters.health} onChange={(health) => setFilter({ health })}
             options={[{ value: 'all', label: 'Any health' }, { value: 'ok', label: 'Healthy' }, { value: 'problem', label: 'Problems' }]} />
           {plans.length > 1 && (
@@ -537,18 +540,18 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 .filter((p) => plans.includes(p)).map((p) => ({ value: p, label: PLAN_CHIP[p] }))]} />
           )}
           <Chips<EnabledFilter> label="Enabled" value={filters.enabled} onChange={(enabled) => setFilter({ enabled })}
-            options={[{ value: 'all', label: 'All' }, { value: 'on', label: 'Enabled' }, { value: 'off', label: 'Disabled' }]} />
-          {narrowed && <button type="button" className="ghost sm" onClick={() => { setFilters(NO_FILTERS); list.setQ(''); }}>Clear</button>}
+            options={[{ value: 'all', label: 'All' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />
+          {narrowed && <button type="button" className="ghost sm" onClick={() => { setFilters(NO_FILTERS); list.setQ(''); }}>{t('Clear')}</button>}
         </div>
       )}
     <div className="tablewrap acct-wrap">
       <table className="acct-table rtable">
         <thead>
           <tr>
-            <SortTh k="prio" sort={sort} className="num col-md" title="Priority">Prio</SortTh><SortTh k="name" sort={sort}>Name</SortTh>
-            {showOwner && <SortTh k="owner" sort={sort}>Owner</SortTh>}{showGroup && <SortTh k="group" sort={sort} className="col-lg">Group</SortTh>}
-            <SortTh k="five" sort={sort}>5-hour</SortTh><SortTh k="weekly" sort={sort}>Weekly</SortTh>
-            <SortTh k="total" sort={sort} className="num col-xl">Total</SortTh><SortTh k="status" sort={sort}>Status</SortTh>{canManage && <th><span className="sr-only">Actions</span></th>}
+            <SortTh k="prio" sort={sort} className="num col-md" title={t('Priority')}>{t('Prio')}</SortTh><SortTh k="name" sort={sort}>{t('Name')}</SortTh>
+            {showOwner && <SortTh k="owner" sort={sort}>{t('Owner')}</SortTh>}{showGroup && <SortTh k="group" sort={sort} className="col-lg">{t('Group')}</SortTh>}
+            <SortTh k="five" sort={sort}>{t('5-hour')}</SortTh><SortTh k="weekly" sort={sort}>{t('Weekly')}</SortTh>
+            <SortTh k="total" sort={sort} className="num col-xl">{t('Total')}</SortTh><SortTh k="status" sort={sort}>{t('Status')}</SortTh>{canManage && <th><span className="sr-only">{t('Actions')}</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -562,7 +565,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
               <td className="num col-md prio hide-stack">
                 {/* outside the number's box, so the priorities stay one aligned column */}
                 <span className="prio-num">
-                  {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" aria-label="active" />}
+                  {a.id === activeAccountId && <span className="active-dot" title={t('Active: the pool uses this account now')} aria-label={t('active')} />}
                   {a.priority}
                 </span>
               </td>
@@ -571,15 +574,15 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                     is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
                   {/* stacked layout only (the Prio column is hidden there) */}
-                  <span className="prio-tag" title="Priority">
-                    {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" />}#{a.priority}
+                  <span className="prio-tag" title={t('Priority')}>
+                    {a.id === activeAccountId && <span className="active-dot" title={t('Active: the pool uses this account now')} />}#{a.priority}
                   </span>
                   <span className="trunc acct-title" title={a.name}>{a.name}</span>
                   {subs
                     ? (
                       // a key to another claude-proxy: its badge is what opens the accounts behind it
                       <button type="button" className="badge muted sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
-                        title={`${subs.availableAccounts} of ${subs.totalAccounts} accounts behind this key are free — click to ${expanded ? 'hide' : 'show'} them`}>
+                        title={t(expanded ? '{free} of {total} accounts behind this key are free. Click to hide.' : '{free} of {total} accounts behind this key are free. Click to show.', { free: subs.availableAccounts, total: subs.totalAccounts })}>
                         {proxyLabel(a)} <span className="sub-count">{subs.totalAccounts}</span><span className="chev" aria-hidden />
                       </button>
                     )
@@ -587,50 +590,52 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 </div>
                 <div className="acct-meta">
                   {showGroup && a.groupId != null && <span className="grouptag only-lg">{groupName(a.groupId) ?? `#${a.groupId}`}</span>}
-                  {a.proxy && <span className="badge muted mono trunc" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
+                  {a.proxy && <span className="badge muted mono trunc" title={a.proxy.username
+                    ? t('Outbound {type} proxy {addr}, user {user}', { type: a.proxy.type, addr: `${a.proxy.host}:${a.proxy.port}`, user: a.proxy.username })
+                    : t('Outbound {type} proxy {addr}', { type: a.proxy.type, addr: `${a.proxy.host}:${a.proxy.port}` })}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
                 </div>
               </td>
-              {showOwner && <td data-label="Owner"><span className="trunc">{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</span></td>}
-              {showGroup && <td className={'col-lg' + (a.groupId ? '' : ' hide-stack')} data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
+              {showOwner && <td data-label={t('Owner')}><span className="trunc">{a.ownerName ?? <span className="hint">#{a.ownerId}</span>}</span></td>}
+              {showGroup && <td className={'col-lg' + (a.groupId ? '' : ' hide-stack')} data-label={t('Group')}>{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
               {a.type === 'API_KEY' && relaysQuota(a)
                 ? <>
-                    <td data-label="5-hour">
+                    <td data-label={t('5-hour')}>
                       {/* the key's USD limit is its shortest horizon: it goes with the 5-hour window, or replaces it */}
                       {(a.upstream!.fiveHour || a.upstream!.daily?.limitUsd == null) && <WindowCell w={a.upstream!.fiveHour ?? null} isApi={false} />}
                       {a.upstream!.daily && <UsdCell d={a.upstream!.daily} />}
                     </td>
-                    <td data-label="Weekly"><WindowCell w={a.upstream!.weekly ?? null} isApi={false} /></td>
+                    <td data-label={t('Weekly')}><WindowCell w={a.upstream!.weekly ?? null} isApi={false} /></td>
                   </>
                 : a.type === 'API_KEY'
-                ? <td colSpan={2} className="cell-wrap cell-full" data-label="Upstream"><ApiUpstreamCell a={a} /></td>
+                ? <td colSpan={2} className="cell-wrap cell-full" data-label={t('Upstream')}><ApiUpstreamCell a={a} /></td>
                 : <>
-                    <td data-label="5-hour">{a.fiveHourLimited === false
-                      ? <span className="badge muted" title="This plan has no 5-hour window — Anthropic reports only the weekly limit (verified Ultra).">no 5h limit</span>
+                    <td data-label={t('5-hour')}>{a.fiveHourLimited === false
+                      ? <span className="badge muted" title={t('No 5-hour window: Anthropic reports only the weekly limit (verified Ultra).')}>{t('no 5h limit')}</span>
                       : <WindowCell w={a.fiveHour} isApi={false} />}</td>
-                    <td data-label="Weekly"><WindowCell w={a.weekly} isApi={false} overage={a.allowCredits ? a.overage : null} /></td>
+                    <td data-label={t('Weekly')}><WindowCell w={a.weekly} isApi={false} overage={a.allowCredits ? a.overage : null} /></td>
                   </>}
-              <td className="num totalcell col-xl" data-label="Total tokens"
+              <td className="num totalcell col-xl" data-label={t('Total tokens')}
                 onMouseEnter={(e) => setHover({ a, x: e.clientX, y: e.clientY })}
                 onMouseMove={(e) => setHover({ a, x: e.clientX, y: e.clientY })}
                 onMouseLeave={() => setHover((h) => (h?.a.id === a.id ? null : h))}>
                 {fmtTokens(total)}
               </td>
-              <td className="cell-wrap" data-label="Status">
+              <td className="cell-wrap" data-label={t('Status')}>
                 <div className="badge-row">
                   {healthBadge(a)}{upstreamBadge(a)}{creditsBadge(a)}{graceBadge(a)}
-                  {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title={`Lent to the shared pool until ${new Date(a.sharedUntil).toLocaleString()}`}>shared · {fmtDate(a.sharedUntil)}</span>}
+                  {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title={t('Lent to the shared pool until {time}', { time: new Date(a.sharedUntil).toLocaleString() })}>{t('shared · {date}', { date: fmtDate(a.sharedUntil) })}</span>}
                   <FreshnessNote a={a} now={now} />
                 </div>
               </td>
               {canManage && (
                 <td className="cell-actions">
                   <div className="row-actions acct-actions">
-                    <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} label={`${a.name} enabled`} />
+                    <Switch checked={a.enabled} onChange={(v) => onToggle(a, v)} label={t('{name} enabled', { name: a.name })} />
                     {onShare && <ShareControl a={a} onShare={(u) => onShare(a, u)} />}
-                    <button className="sm ghost" onClick={() => onEdit(a)}>Edit</button>
+                    <button className="sm ghost" onClick={() => onEdit(a)}>{t('Edit')}</button>
                     {canRefreshNow(a, now)
-                      ? <button className="sm ghost refresh-btn" onClick={() => onRefreshOne(a)} title="Refresh limits" aria-label={`Refresh limits of ${a.name}`}>↻</button>
-                      : <span className="refresh-slot" title="Limits were read less than a minute ago" />}
+                      ? <button className="sm ghost refresh-btn" onClick={() => onRefreshOne(a)} title={t('Refresh limits')} aria-label={t('Refresh limits of {name}', { name: a.name })}>↻</button>
+                      : <span className="refresh-slot" title={t('Limits read under a minute ago')} />}
                   </div>
                 </td>
               )}
@@ -642,8 +647,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             )}
             </Fragment>
           ); })}
-          {accounts.length === 0 && <tr><td colSpan={cols} className="empty">{emptyText}</td></tr>}
-          {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="empty">No account matches.</td></tr>}
+          {accounts.length === 0 && <tr><td colSpan={cols} className="empty">{emptyText ?? t('No accounts yet.')}</td></tr>}
+          {accounts.length > 0 && list.rows.length === 0 && <tr><td colSpan={cols} className="empty">{t('No account matches.')}</td></tr>}
         </tbody>
       </table>
       {hover && <TokenTooltip h={hover} />}
@@ -658,15 +663,13 @@ export const bulkRefreshMs = (count: number) => count * 1750 + 3000;
 
 /** Confirmation before a bulk probe: it is a real request per subscription, so say how many. */
 export function RefreshAllConfirm({ count, onConfirm, onClose }: { count: number; onConfirm: () => void; onClose: () => void }) {
-  const noun = count === 1 ? 'account' : 'accounts';
+  const noun = plural(count, 'account', 'accounts', ['аккаунт', 'аккаунта', 'аккаунтов']);
   return (
-    <Modal title="Refresh limits" onClose={onClose}
-      footer={<><button className="ghost" onClick={onClose}>Cancel</button>
-        <button disabled={count === 0} onClick={() => { onConfirm(); onClose(); }}>Probe {count} {noun}</button></>}>
-      <p style={{ marginTop: 0 }}><b>{count}</b> {noun} will be probed.</p>
-      <p className="hint">Each subscription gets a one-token request on its own credentials; API keys get a free key check.
-        They run one at a time with a short pause in between, in the background — the table fills in as readings arrive.
-        Limits also refresh on their own with live traffic and every ~30 minutes.</p>
+    <Modal title={t('Refresh limits')} onClose={onClose}
+      footer={<><button className="ghost" onClick={onClose}>{t('Cancel')}</button>
+        <button disabled={count === 0} onClick={() => { onConfirm(); onClose(); }}>{t('Probe {n} {noun}', { n: count, noun })}</button></>}>
+      <p style={{ marginTop: 0 }}>{t('{n} {noun} will be probed.', { n: count, noun })}</p>
+      <p className="hint">{t('Subscriptions get a one-token request, API keys a free key check. Runs in the background, one account at a time. Limits also refresh with traffic and every ~30 min.')}</p>
     </Modal>
   );
 }
@@ -676,7 +679,7 @@ export function RefreshAllConfirm({ count, onConfirm, onClose }: { count: number
 export function GroupSelect({ value, groups, onChange }: { value: number | null; groups: GroupDto[]; onChange: (v: number | null) => void }) {
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value ? +e.target.value : null)}>
-      <option value="">— ungrouped —</option>
+      <option value="">{t('— ungrouped —')}</option>
       {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
     </select>
   );
@@ -688,15 +691,15 @@ function GroupRow({ g, onChange, onAccountsChange }: { g: GroupDto; onChange: (g
   const dirty = name.trim() !== g.name && name.trim() !== '';
   async function save() { if (dirty) onChange(await api.renameGroup(g.id, name.trim())); }
   async function del() {
-    if (!confirm(`Delete group "${g.name}"? Accounts in it become ungrouped.`)) return;
+    if (!confirm(t('Delete group "{name}"? Its accounts become ungrouped.', { name: g.name }))) return;
     await api.deleteGroup(g.id); onChange(await api.groups()); onAccountsChange(await api.accounts());
   }
   return (
     <div className="grouprow">
       <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-      <span className="gr-count">{g.accountCount} acct{g.accountCount === 1 ? '' : 's'}</span>
-      {dirty && <button className="sm" onClick={save}>Save</button>}
-      <button className="sm danger" onClick={del}>Delete</button>
+      <span className="gr-count">{g.accountCount} {plural(g.accountCount, 'acct', 'accts', ['акк.', 'акк.', 'акк.'])}</span>
+      {dirty && <button className="sm" onClick={save}>{t('Save')}</button>}
+      <button className="sm danger" onClick={del}>{t('Delete')}</button>
     </div>
   );
 }
@@ -708,16 +711,16 @@ export function GroupsModal({ groups, onChange, onAccountsChange, onClose }: {
   const [name, setName] = useState('');
   async function create() { if (!name.trim()) return; onChange(await api.createGroup(name.trim())); setName(''); }
   return (
-    <Modal title="Account groups" onClose={onClose} footer={<button className="ghost" onClick={onClose}>Close</button>}>
-      <p className="hint" style={{ marginTop: 0 }}>Group accounts to grant users access to a subset. Ungrouped accounts are usable by everyone.</p>
+    <Modal title={t('Account groups')} onClose={onClose} footer={<button className="ghost" onClick={onClose}>{t('Close')}</button>}>
+      <p className="hint" style={{ marginTop: 0 }}>{t('Groups limit which accounts a user can reach. Ungrouped accounts are open to everyone.')}</p>
       <div style={{ marginBottom: 16 }}>
-        {groups.length === 0 && <p className="hint">No groups yet.</p>}
+        {groups.length === 0 && <p className="hint">{t('No groups yet.')}</p>}
         {groups.map((g) => <GroupRow key={g.id} g={g} onChange={onChange} onAccountsChange={onAccountsChange} />)}
       </div>
-      <label className="field" style={{ marginBottom: 0 }}><span>New group</span>
+      <label className="field" style={{ marginBottom: 0 }}><span>{t('New group')}</span>
         <div className="row">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="group name" onKeyDown={(e) => e.key === 'Enter' && create()} />
-          <button onClick={create}>Add</button>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('group name')} onKeyDown={(e) => e.key === 'Enter' && create()} />
+          <button onClick={create}>{t('Add')}</button>
         </div>
       </label>
     </Modal>
@@ -728,16 +731,16 @@ export function GroupsModal({ groups, onChange, onAccountsChange, onClose }: {
 
 export const KIND_LABEL: Record<AccountKind, string> = { NONE: 'None', PRO: 'Pro', MAX: 'Max', ULTRA: 'Ultra' };
 const KIND_HINT: Record<AccountKind, string> = {
-  NONE: 'Plan unknown — counts as one Pro-sized window in pool headroom.',
-  PRO: 'Pro: 5-hour session window + weekly limit.',
+  NONE: 'Plan unknown: counts as one Pro in pool headroom.',
+  PRO: 'Pro: 5-hour window + weekly limit.',
   MAX: 'Max (formerly Max 5x): 5× Pro in both windows.',
-  ULTRA: 'Ultra (formerly Max 20x): weekly limit 10× Pro; verified accounts have no 5-hour window.',
+  ULTRA: 'Ultra (formerly Max 20x): weekly 10× Pro; verified accounts have no 5-hour window.',
 };
 const MODE_LABEL: Record<ApiKeyMode, string> = { ANTHROPIC_API: 'Anthropic API', AGENT_SDK: 'Agent SDK', CLAUDE_CODE: 'Claude Code' };
 const MODE_HINT: Record<ApiKeyMode, string> = {
-  CLAUDE_CODE: 'Forwarded exactly as Claude Code sent it (CLI identity kept). Right for Console keys used as Claude Code, and for another Claude Code proxy.',
-  AGENT_SDK: 'Presented as the Claude Agent SDK: SDK user agent and system line, no billing header. Plan-included API credits cover Agent SDK traffic.',
-  ANTHROPIC_API: 'A plain Messages API call: Claude Code prompt, identity metadata and CLI headers are stripped.',
+  CLAUDE_CODE: 'Forwarded as Claude Code sent it. For Console keys used as Claude Code, or another Claude Code proxy.',
+  AGENT_SDK: 'Sent as the Claude Agent SDK: SDK user agent and system line, no billing header. Plan-included API credits cover it.',
+  ANTHROPIC_API: 'Plain Messages API call: Claude Code prompt, identity metadata and CLI headers removed.',
 };
 
 function hostOf(url: string | null | undefined): string | null {
@@ -749,10 +752,10 @@ function hostOf(url: string | null | undefined): string | null {
 function KindField({ value, onChange }: { value: AccountKind; onChange: (k: AccountKind) => void }) {
   return (
     <div className="field">
-      <span>Plan</span>
+      <span>{t('Plan')}</span>
       <Segmented<AccountKind> value={value} onChange={onChange}
-        options={(['NONE', 'PRO', 'MAX', 'ULTRA'] as AccountKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
-      <small className="hint field-note">{KIND_HINT[value]}</small>
+        options={(['NONE', 'PRO', 'MAX', 'ULTRA'] as AccountKind[]).map((k) => ({ value: k, label: t(KIND_LABEL[k]) }))} />
+      <small className="hint field-note">{t(KIND_HINT[value])}</small>
     </div>
   );
 }
@@ -763,23 +766,23 @@ interface ApiFieldsState { mode: ApiKeyMode; baseUrl: string; authStyle: ApiAuth
 function ApiFields({ v, onChange }: { v: ApiFieldsState; onChange: (v: ApiFieldsState) => void }) {
   return (
     <div>
-      <label className="field"><span>Base URL <small className="hint">— empty = api.anthropic.com</small></span>
+      <label className="field"><span>{t('Base URL')} <small className="hint">{t('empty = api.anthropic.com')}</small></span>
         <input className="mono" value={v.baseUrl} onChange={(e) => onChange({ ...v, baseUrl: e.target.value })}
           placeholder="https://other-proxy.example.com/gateway" />
-        <small className="hint field-note">Any Anthropic-compatible endpoint — another Claude Code proxy, a corporate gateway. Requests go to <span className="mono">{'<base>'}/v1/…</span>.</small>
+        <small className="hint field-note">{t('Any Anthropic-compatible endpoint. Requests go to {url}.', { url: '<base>/v1/…' })}</small>
       </label>
       <div className="field">
-        <span>Send the key as</span>
+        <span>{t('Send the key as')}</span>
         <Segmented<ApiAuthStyle> value={v.authStyle} onChange={(authStyle) => onChange({ ...v, authStyle })} options={[
           { value: 'X_API_KEY', label: 'x-api-key' },
           { value: 'BEARER', label: 'Authorization: Bearer' },
         ]} />
       </div>
       <div className="field">
-        <span>Request profile</span>
+        <span>{t('Request profile')}</span>
         <Segmented<ApiKeyMode> value={v.mode} onChange={(mode) => onChange({ ...v, mode })}
           options={(['CLAUDE_CODE', 'AGENT_SDK', 'ANTHROPIC_API'] as ApiKeyMode[]).map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
-        <small className="hint field-note">{MODE_HINT[v.mode]}</small>
+        <small className="hint field-note">{t(MODE_HINT[v.mode])}</small>
       </div>
     </div>
   );
@@ -810,29 +813,31 @@ function ProxyFields({ v, stored, onChange }: { v: ProxyState; stored?: AccountP
       <div className="field">
         <Segmented<ProxyType> value={v.type}
           onChange={(type) => set({ type, port: v.port && v.type !== 'NONE' ? v.port : DEFAULT_PORT[type] })}
-          options={[{ value: 'NONE', label: 'Direct' }, { value: 'HTTP', label: 'HTTP' }, { value: 'SOCKS5', label: 'SOCKS5' }]} />
+          options={[{ value: 'NONE', label: t('Direct') }, { value: 'HTTP', label: 'HTTP' }, { value: 'SOCKS5', label: 'SOCKS5' }]} />
         <small className="hint field-note">
           {v.type === 'NONE'
-            ? 'Requests leave from the server itself (or the deployment-wide ANTHROPIC_PROXY_URL).'
-            : `Inference, chat, limit probes and token refresh for this account all go through this proxy${v.type === 'SOCKS5' ? '; hostnames are resolved by the proxy' : ' (HTTP CONNECT)'}. It never falls back to direct.`}
+            ? t('Requests go out from the server (or via ANTHROPIC_PROXY_URL if set).')
+            : v.type === 'SOCKS5'
+            ? t('All upstream calls of this account go through this proxy; DNS resolves on the proxy. No fallback to direct.')
+            : t('All upstream calls of this account go through this proxy (HTTP CONNECT). No fallback to direct.')}
         </small>
       </div>
       {v.type !== 'NONE' && (
         <>
           <div className="grid-host">
-            <label className="field"><span>Host</span><input className="mono" value={v.host} onChange={(e) => set({ host: e.target.value })} placeholder="proxy.example.com" /></label>
-            <label className="field"><span>Port</span><NumberInput value={v.port} onChange={(port) => set({ port: Math.trunc(port) })} min={1} max={65535} /></label>
+            <label className="field"><span>{t('Host')}</span><input className="mono" value={v.host} onChange={(e) => set({ host: e.target.value })} placeholder="proxy.example.com" /></label>
+            <label className="field"><span>{t('Port')}</span><NumberInput value={v.port} onChange={(port) => set({ port: Math.trunc(port) })} min={1} max={65535} /></label>
           </div>
           <div className="grid2">
-            <label className="field"><span>Username <small className="hint">optional</small></span><input value={v.username} onChange={(e) => set({ username: e.target.value })} autoComplete="off" /></label>
-            <label className="field"><span>Password</span>
+            <label className="field"><span>{t('Username')} <small className="hint">{t('optional')}</small></span><input value={v.username} onChange={(e) => set({ username: e.target.value })} autoComplete="off" /></label>
+            <label className="field"><span>{t('Password')}</span>
               <input type="password" value={v.password} disabled={v.clearPassword} autoComplete="new-password"
                 onChange={(e) => set({ password: e.target.value })}
-                placeholder={stored?.hasPassword && !v.clearPassword ? '•••••• stored — empty keeps it' : ''} />
+                placeholder={stored?.hasPassword && !v.clearPassword ? t('•••••• stored, leave empty to keep') : ''} />
             </label>
           </div>
           {stored?.hasPassword && (
-            <label className="field switch-field"><span>Remove stored password</span><Switch checked={v.clearPassword} onChange={(clearPassword) => set({ clearPassword, password: '' })} /></label>
+            <label className="field switch-field"><span>{t('Remove stored password')}</span><Switch checked={v.clearPassword} onChange={(clearPassword) => set({ clearPassword, password: '' })} /></label>
           )}
         </>
       )}
@@ -849,17 +854,19 @@ export function accountStepSkips(isApi: boolean): Record<'upstream', boolean> {
 export function baseUrlProblem(url: string): string | null {
   const u = url.trim();
   if (!u) return null;
-  return /^https?:\/\/[^/\s]+/i.test(u) ? null : 'Base URL must be an http(s):// URL';
+  return /^https?:\/\/[^/\s]+/i.test(u) ? null : t('Base URL must start with http(s)://');
 }
 export function proxyProblem(p: { type: ProxyType; host: string; port: number }): string | null {
   if (p.type === 'NONE') return null;
-  if (!p.host.trim()) return 'Proxy host is required';
-  if (!(p.port >= 1 && p.port <= 65535)) return 'Proxy port must be 1–65535';
+  if (!p.host.trim()) return t('Proxy host is required');
+  if (!(p.port >= 1 && p.port <= 65535)) return t('Proxy port must be 1–65535');
   return null;
 }
 
 function proxySummary(p: ProxyState): string {
-  return p.type === 'NONE' ? 'direct' : `${p.type === 'SOCKS5' ? 'SOCKS5' : 'HTTP'} ${p.host || '?'}:${p.port}${p.username ? ` (user ${p.username})` : ''}`;
+  if (p.type === 'NONE') return t('direct');
+  const base = `${p.type === 'SOCKS5' ? 'SOCKS5' : 'HTTP'} ${p.host || '?'}:${p.port}`;
+  return p.username ? t('{proxy} (user {user})', { proxy: base, user: p.username }) : base;
 }
 
 function Review({ rows }: { rows: [string, ReactNode][] }) {
@@ -943,7 +950,7 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
     } catch (e: any) { setErr(e.message); setBusy(false); }
   }
   async function remove() {
-    if (!onDelete || !confirm(`Delete account "${a.name}"? Its usage history stays, the credentials are gone.`)) return;
+    if (!onDelete || !confirm(t('Delete account "{name}"? Usage history is kept, credentials are removed.', { name: a.name }))) return;
     setBusy(true); setErr(null);
     try { await onDelete(); onClose(); } catch (e: any) { setErr(e.message); setBusy(false); }
   }
@@ -958,35 +965,35 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
 
   const steps: WizardStep[] = [
     {
-      key: 'account', title: 'Account',
-      invalid: name.trim() ? null : 'The account needs a name',
+      key: 'account', title: t('Account'),
+      invalid: name.trim() ? null : t('Name the account'),
       content: (
         <>
-          <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <p className="hint">Type <b>{isApi ? 'API key' : a.type.toLowerCase()}</b>{a.ownerName ? <> · owned by <b>{a.ownerName}</b></> : null} · created {new Date(a.createdAt).toLocaleString()}</p>
+          <label className="field"><span>{t('Name')}</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <p className="hint">{t('Type')} <b>{isApi ? t('API key') : a.type.toLowerCase()}</b>{a.ownerName ? <> · {t('owner')} <b>{a.ownerName}</b></> : null} · {t('created {time}', { time: new Date(a.createdAt).toLocaleString() })}</p>
           {!isApi && accountApi && (
-            <div className="field"><span>Login<br /><small className="hint">Sign in to the same Anthropic account to replace its credentials and keep its settings and usage history.</small></span>
+            <div className="field"><span>{t('Login')}<br /><small className="hint">{t('Sign in to the same Anthropic account to replace credentials. Settings and history are kept.')}</small></span>
               {!reauth
-                ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>Re-authorize</button></div>
+                ? <div className="row"><button className="ghost sm" type="button" disabled={busy} onClick={startReauth}>{t('Re-authorize')}</button></div>
                 : <>
-                    <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">Open the authorization page</a> and paste the code after approving.</p>
+                    <p className="hint"><a href={reauth.authorizeUrl} target="_blank" rel="noreferrer">{t('Open the authorization page')}</a>. {t('After approving, paste the code below.')}</p>
                     <div className="row">
-                      <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder="paste code (or code#state)" />
-                      <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : 'Complete'}</button>
+                      <input value={reauthCode} onChange={(e) => setReauthCode(e.target.value)} placeholder={t('paste code (or code#state)')} />
+                      <button className="sm" type="button" disabled={busy || !reauthCode.trim()} onClick={completeReauth}>{busy ? '…' : t('Complete')}</button>
                     </div>
                   </>}
             </div>
           )}
           <details className="form-advanced">
-            <summary>Identity</summary>
+            <summary>{t('Identity')}</summary>
             {showDevice && (
-              <label className="field"><span>Device ID (per-account fingerprint sent in request body)</span>
-                <div className="row"><input className="mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} placeholder="64 hex chars" /><button className="ghost sm" onClick={regen} type="button">Regenerate</button></div>
+              <label className="field"><span>{t('Device ID (per-account fingerprint in the request body)')}</span>
+                <div className="row"><input className="mono" value={deviceId} onChange={(e) => setDeviceId(e.target.value)} placeholder={t('64 hex chars')} /><button className="ghost sm" onClick={regen} type="button">{t('Regenerate')}</button></div>
               </label>
             )}
             {!isApi && (
-              <label className="field"><span>Account UUID (Anthropic account sent in request metadata)<br /><small className="hint">Filled in at login or from the profile; set by hand for tokens without the profile scope.</small></span>
-                <input className="mono" value={accountUuid} onChange={(e) => setAccountUuid(e.target.value)} placeholder="not known yet" />
+              <label className="field"><span>{t('Account UUID (sent in request metadata)')}<br /><small className="hint">{t('Set at login or from the profile. Enter by hand for tokens without profile scope.')}</small></span>
+                <input className="mono" value={accountUuid} onChange={(e) => setAccountUuid(e.target.value)} placeholder={t('not known yet')} />
               </label>
             )}
           </details>
@@ -994,23 +1001,23 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
       ),
     },
     {
-      key: 'routing', title: 'Routing',
+      key: 'routing', title: t('Routing'),
       content: (
         <>
           <div className="grid2">
-            <label className="field"><span>Priority (lower = used first)</span><NumberInput value={prio} onChange={(v) => setPrio(Math.trunc(v))} allowNegative /></label>
-            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={group} groups={groups} onChange={setGroup} /></label>}
-            {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thrPct} onChange={setThrPct} min={0} max={100} /></label>}
+            <label className="field"><span>{t('Priority (lower = used first)')}</span><NumberInput value={prio} onChange={(v) => setPrio(Math.trunc(v))} allowNegative /></label>
+            {isGlobal && <label className="field"><span>{t('Group')}</span><GroupSelect value={group} groups={groups} onChange={setGroup} /></label>}
+            {!isApi && <label className="field"><span>{t('Threshold (%)')}</span><NumberInput value={thrPct} onChange={setThrPct} min={0} max={100} /></label>}
           </div>
           {!isApi && (
             <>
               <KindField value={kind} onChange={setKind} />
               <label className="field switch-field">
-                <span>Over-threshold fallback<br /><small className="hint">Keep using this account past its threshold when every account is saturated. Off by default.</small></span>
+                <span>{t('Over-threshold fallback')}<br /><small className="hint">{t('Keep using past the threshold when all accounts are saturated.')}</small></span>
                 <Switch checked={overThreshold} onChange={setOverThreshold} />
               </label>
               <label className="field switch-field">
-                <span>Allow paid credits<br /><small className="hint">Once the subscription window is spent, keep routing here and pay API rates from usage credits. Off: the account leaves rotation until its window resets.</small></span>
+                <span>{t('Allow paid credits')}<br /><small className="hint">{t('When the window is spent, keep routing and pay API rates from credits. Off: the account waits for the reset.')}</small></span>
                 <Switch checked={allowCredits} onChange={setAllowCredits} />
               </label>
             </>
@@ -1019,21 +1026,21 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
       ),
     },
     {
-      key: 'upstream', title: 'Upstream', skip: skips.upstream,
+      key: 'upstream', title: t('Upstream'), skip: skips.upstream,
       invalid: baseUrlProblem(apiFields.baseUrl),
       content: <ApiFields v={apiFields} onChange={setApiFields} />,
     },
     {
-      key: 'proxy', title: 'Outbound proxy',
+      key: 'proxy', title: t('Outbound proxy'),
       invalid: proxyProblem(proxy),
       content: <ProxyFields v={proxy} stored={a.proxy} onChange={setProxy} />,
     },
   ];
 
   return (
-    <Modal title={`Edit ${a.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} error={err}
-        footStart={onDelete && <button type="button" className="danger" disabled={busy} onClick={remove}>Delete</button>} />
+    <Modal title={t('Edit {name}', { name: a.name })} onClose={onClose} width={640}>
+      <Wizard steps={steps} finishLabel={t('Save')} busy={busy} onFinish={save} onCancel={onClose} error={err}
+        footStart={onDelete && <button type="button" className="danger" disabled={busy} onClick={remove}>{t('Delete')}</button>} />
     </Modal>
   );
 }
@@ -1099,61 +1106,61 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
     } catch (e: any) {
       // the state is single-use server-side: a failed exchange needs a fresh sign-in
       setOauthState(null); setOauthUrl(null); setCode('');
-      setErr(`${e.message} — start the sign-in again on the Account step.`);
+      setErr(t('{error}. Start the sign-in again on the Account step.', { error: e.message }));
       setBusy(false);
     }
   }
 
-  const credentialProblem = !name.trim() ? 'Name the account'
-    : method === 'apikey' ? (apiKey.trim() ? null : 'Paste the API key')
-    : method === 'tokens' ? (accessToken.trim() ? null : 'Paste the access token')
-    : !oauthState ? 'Sign in with Claude first'
-    : code.trim() ? null : 'Paste the authorization code';
+  const credentialProblem = !name.trim() ? t('Name the account')
+    : method === 'apikey' ? (apiKey.trim() ? null : t('Paste the API key'))
+    : method === 'tokens' ? (accessToken.trim() ? null : t('Paste the access token'))
+    : !oauthState ? t('Sign in with Claude first')
+    : code.trim() ? null : t('Paste the authorization code');
   const skips = accountStepSkips(isApi);
-  const groupLabel = groupId == null ? 'ungrouped' : groups.find((g) => g.id === groupId)?.name ?? `#${groupId}`;
+  const groupLabel = groupId == null ? t('ungrouped') : groups.find((g) => g.id === groupId)?.name ?? `#${groupId}`;
 
   const steps: WizardStep[] = [
     {
-      key: 'account', title: 'Account',
-      hint: 'How this account authenticates upstream, and what to call it.',
+      key: 'account', title: t('Account'),
+      hint: t('How the account signs in upstream, and its name.'),
       invalid: credentialProblem,
       content: (
         <>
           <div className="field">
             <Segmented<AddMethod> value={method} onChange={(m) => { setMethod(m); setErr(null); }}
-              options={(['oauth', 'apikey', 'tokens'] as AddMethod[]).map((m) => ({ value: m, label: METHOD_LABEL[m] }))} />
+              options={(['oauth', 'apikey', 'tokens'] as AddMethod[]).map((m) => ({ value: m, label: t(METHOD_LABEL[m]) }))} />
           </div>
-          <label className="field"><span>Name</span>
+          <label className="field"><span>{t('Name')}</span>
             <input value={name} onChange={(e) => setName(e.target.value)}
-              placeholder={isApi ? 'e.g. console-key-1' : 'e.g. max-account-1'} />
+              placeholder={t('e.g. {name}', { name: isApi ? 'console-key-1' : 'max-account-1' })} />
           </label>
           {method === 'oauth' && (
             !oauthState ? (
               <div className="field">
-                <p className="hint" style={{ marginTop: 0 }}>Runs the same OAuth flow as the Claude Code client: a tab opens, you approve, and paste the code back here. The account is created on the last step.</p>
-                <button type="button" onClick={startOauth}>Open Claude sign-in</button>
+                <p className="hint" style={{ marginTop: 0 }}>{t('Same OAuth flow as Claude Code: approve in the new tab, then paste the code here. The account is created on the last step.')}</p>
+                <button type="button" onClick={startOauth}>{t('Open Claude sign-in')}</button>
               </div>
             ) : (
               <>
-                <p className="hint">If the tab didn't open: <a href={oauthUrl!} target="_blank" rel="noreferrer">open the authorize page</a>. The code is short-lived — finish the remaining steps without a long pause.</p>
-                <label className="field"><span>Authorization code</span>
+                <p className="hint">{t("Tab didn't open?")} <a href={oauthUrl!} target="_blank" rel="noreferrer">{t('Open the authorization page')}</a>. {t('The code expires soon, so finish the steps promptly.')}</p>
+                <label className="field"><span>{t('Authorization code')}</span>
                   <div className="row">
-                    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="paste code (or code#state)" />
-                    <button type="button" className="ghost sm" onClick={startOauth}>Restart</button>
+                    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('paste code (or code#state)')} />
+                    <button type="button" className="ghost sm" onClick={startOauth}>{t('Restart')}</button>
                   </div>
                 </label>
               </>
             )
           )}
           {method === 'apikey' && (
-            <label className="field"><span>API key / token</span>
-              <input className="mono" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-ant-api03-… or another proxy's token" autoComplete="off" />
+            <label className="field"><span>{t('API key / token')}</span>
+              <input className="mono" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={t("sk-ant-api03-… or another proxy's token")} autoComplete="off" />
             </label>
           )}
           {method === 'tokens' && (
             <>
-              <label className="field"><span>Access token</span><input className="mono" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="sk-ant-oat01-…" autoComplete="off" /></label>
-              <label className="field"><span>Refresh token <small className="hint">optional — without it the account can't renew itself</small></span>
+              <label className="field"><span>{t('Access token')}</span><input className="mono" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="sk-ant-oat01-…" autoComplete="off" /></label>
+              <label className="field"><span>{t('Refresh token')} <small className="hint">{t("optional; without it the account can't renew")}</small></span>
                 <input className="mono" value={refreshToken} onChange={(e) => setRefreshToken(e.target.value)} placeholder="sk-ant-ort01-…" autoComplete="off" />
               </label>
             </>
@@ -1162,52 +1169,52 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
       ),
     },
     {
-      key: 'routing', title: 'Routing',
-      hint: isApi ? 'Where the key sits in the rotation.' : 'Plan size and where the account sits in the rotation.',
+      key: 'routing', title: t('Routing'),
+      hint: isApi ? t('Where the key sits in the rotation.') : t('Plan and place in the rotation.'),
       content: (
         <>
           {!isApi && <KindField value={kind} onChange={setKind} />}
           <div className="grid2">
-            <label className="field"><span>Priority (lower = used first)</span><NumberInput value={priority} onChange={(v) => setPriority(Math.trunc(v))} allowNegative /></label>
-            {!isApi && <label className="field"><span>Threshold (%)</span><NumberInput value={thresholdPct} onChange={setThresholdPct} min={0} max={100} /></label>}
-            {isGlobal && <label className="field"><span>Group</span><GroupSelect value={groupId} groups={groups} onChange={setGroupId} /></label>}
+            <label className="field"><span>{t('Priority (lower = used first)')}</span><NumberInput value={priority} onChange={(v) => setPriority(Math.trunc(v))} allowNegative /></label>
+            {!isApi && <label className="field"><span>{t('Threshold (%)')}</span><NumberInput value={thresholdPct} onChange={setThresholdPct} min={0} max={100} /></label>}
+            {isGlobal && <label className="field"><span>{t('Group')}</span><GroupSelect value={groupId} groups={groups} onChange={setGroupId} /></label>}
           </div>
         </>
       ),
     },
     {
-      key: 'upstream', title: 'Upstream', skip: skips.upstream,
-      hint: 'Where the key is sent and how requests are shaped.',
+      key: 'upstream', title: t('Upstream'), skip: skips.upstream,
+      hint: t('Where the key goes and how requests look.'),
       invalid: baseUrlProblem(apiFields.baseUrl),
       content: <ApiFields v={apiFields} onChange={setApiFields} />,
     },
     {
-      key: 'proxy', title: 'Outbound proxy',
+      key: 'proxy', title: t('Outbound proxy'),
       invalid: proxyProblem(proxy),
       content: <ProxyFields v={proxy} onChange={setProxy} />,
     },
     {
-      key: 'review', title: 'Review',
+      key: 'review', title: t('Review'),
       content: (
         <Review rows={[
-          ['Method', METHOD_LABEL[method] + (method === 'tokens' ? ` (${tokenType === 'OAUTH' ? 'auto-refresh' : 'access only'})` : '')],
-          ['Name', name || <span className="hint">—</span>],
-          ...(isApi ? [] : [['Plan', KIND_LABEL[kind]] as [string, ReactNode], ['Threshold', `${thresholdPct}%`] as [string, ReactNode]]),
-          ['Priority', String(priority)],
-          ...(isGlobal ? [['Group', groupLabel] as [string, ReactNode]] : []),
+          [t('Method'), t(METHOD_LABEL[method]) + (method === 'tokens' ? ` (${tokenType === 'OAUTH' ? t('auto-refresh') : t('access only')})` : '')],
+          [t('Name'), name || <span className="hint">—</span>],
+          ...(isApi ? [] : [[t('Plan'), t(KIND_LABEL[kind])] as [string, ReactNode], [t('Threshold'), `${thresholdPct}%`] as [string, ReactNode]]),
+          [t('Priority'), String(priority)],
+          ...(isGlobal ? [[t('Group'), groupLabel] as [string, ReactNode]] : []),
           ...(isApi ? [
-            ['Upstream', <span className="mono">{hostOf(apiFields.baseUrl.trim()) ?? 'api.anthropic.com'}</span>] as [string, ReactNode],
-            ['Profile', `${MODE_LABEL[apiFields.mode]} · ${apiFields.authStyle === 'BEARER' ? 'bearer' : 'x-api-key'}`] as [string, ReactNode],
+            [t('Upstream'), <span className="mono">{hostOf(apiFields.baseUrl.trim()) ?? 'api.anthropic.com'}</span>] as [string, ReactNode],
+            [t('Profile'), `${MODE_LABEL[apiFields.mode]} · ${apiFields.authStyle === 'BEARER' ? 'bearer' : 'x-api-key'}`] as [string, ReactNode],
           ] : []),
-          ['Proxy', proxySummary(proxy)],
+          [t('Proxy'), proxySummary(proxy)],
         ]} />
       ),
     },
   ];
 
   return (
-    <Modal title={isGlobal ? 'Add account' : 'Add my account'} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel={method === 'oauth' ? 'Complete & add' : 'Add account'} busy={busy}
+    <Modal title={isGlobal ? t('Add account') : t('Add my account')} onClose={onClose} width={640}>
+      <Wizard steps={steps} finishLabel={method === 'oauth' ? t('Complete and add') : t('Add account')} busy={busy}
         onFinish={method === 'oauth' ? completeOauth : submitCred} onCancel={onClose} error={err} />
     </Modal>
   );

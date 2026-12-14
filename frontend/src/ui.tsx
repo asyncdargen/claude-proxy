@@ -1,8 +1,20 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChartMode } from './Chart';
 import { fmtUsd } from './api';
 import { Lang, setLang, t, useLang } from './i18n';
+
+/**
+ * [t] for a sentence with markup inside: `tNode('Run {cmd}.', { cmd: <span className="mono">x</span> })`.
+ * The whole sentence stays one key, so a translation can move the pieces around.
+ */
+export function tNode(s: string, vars: Record<string, ReactNode>): ReactNode {
+  const parts = t(s).split(/(\{\w+\})/);
+  return <>{parts.map((p, i) => {
+    const m = /^\{(\w+)\}$/.exec(p);
+    return m && m[1] in vars ? <Fragment key={i}>{vars[m[1]]}</Fragment> : p;
+  })}</>;
+}
 
 /* ---------------------------------------------------------------- icons
    Small inline SVG set (Lucide-style, currentColor). No icon dependency. */
@@ -127,14 +139,14 @@ export function NumberInput({ value, onChange, min = 0, max, step, allowNegative
 
 /* ---------------------------------------------------------------- segmented */
 export function Segmented<T extends string | number>({ value, options, onChange, className = '', disabled = false }: {
-  value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; className?: string; disabled?: boolean;
+  value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void; className?: string; disabled?: boolean;
 }) {
   return (
     <div className={`segmented ${className}` + (disabled ? ' disabled' : '')} role="group">
       {options.map((o) => (
         <button key={String(o.value)} type="button" disabled={disabled}
           className={'seg' + (o.value === value ? ' active' : '')}
-          aria-pressed={o.value === value}
+          aria-pressed={o.value === value} title={o.title} aria-label={o.title}
           onClick={() => { if (!disabled) onChange(o.value); }}>{o.label}</button>
       ))}
     </div>
@@ -162,9 +174,9 @@ export function ThemeToggle() {
   function set(m: ThemeMode) { setMode(m); try { localStorage.setItem(THEME_KEY, m); } catch { /* ignore */ } applyTheme(m); }
   return (
     <Segmented<ThemeMode> className="theme" value={mode} onChange={set} options={[
-      { value: 'auto', label: <><Icon name="auto" size={15} /><span>{t('Auto')}</span></> },
-      { value: 'light', label: <><Icon name="sun" size={15} /><span>{t('Light')}</span></> },
-      { value: 'dark', label: <><Icon name="moon" size={15} /><span>{t('Dark')}</span></> },
+      { value: 'auto', title: t('Auto'), label: <><Icon name="auto" size={15} /><span>{t('Auto')}</span></> },
+      { value: 'light', title: t('Light'), label: <><Icon name="sun" size={15} /><span>{t('Light')}</span></> },
+      { value: 'dark', title: t('Dark'), label: <><Icon name="moon" size={15} /><span>{t('Dark')}</span></> },
     ]} />
   );
 }
@@ -174,8 +186,8 @@ export function LangToggle() {
   const lang = useLang();
   return (
     <Segmented<Lang> className="theme lang" value={lang} onChange={setLang} options={[
-      { value: 'en', label: <><span>English</span><b className="lang-short">EN</b></> },
-      { value: 'ru', label: <><span>Русский</span><b className="lang-short">RU</b></> },
+      { value: 'en', title: 'English', label: <><span>English</span><b className="lang-short">EN</b></> },
+      { value: 'ru', title: 'Русский', label: <><span>Русский</span><b className="lang-short">RU</b></> },
     ]} />
   );
 }
@@ -250,7 +262,7 @@ export function Modal({ title, onClose, children, footer, width }: {
       <div className="modal" style={width ? { width } : undefined} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="x" onClick={onClose} aria-label="Close">×</button>
+          <button className="x" onClick={onClose} aria-label={t('Close')}>×</button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -297,7 +309,7 @@ export function AnchoredMenu({ anchor, onClose, children, align = 'right' }: {
   );
 }
 
-export function Copy({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function Copy({ text, label }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   async function copy() {
     try {
@@ -309,7 +321,7 @@ export function Copy({ text, label = 'Copy' }: { text: string; label?: string })
     }
     setDone(true); setTimeout(() => setDone(false), 1400);
   }
-  return <button className="ghost sm copybtn" onClick={copy}>{done ? '✓ Copied' : label}</button>;
+  return <button className="ghost sm copybtn" onClick={copy}>{done ? t('✓ Copied') : label ?? t('Copy')}</button>;
 }
 
 export function CodeBlock({ text }: { text: string }) {
@@ -436,21 +448,23 @@ export function ConnectScripts({ base, token, wrapper = false, extra }: {
   const cmd = os === 'windows' && win === 'cmd';
   // CMD has no persistent command or one-liner; without `wrapper` there is only the env snippet
   const methods: { value: ConnectMethod; label: string }[] = wrapper && !cmd
-    ? [{ value: 'quick', label: 'Quick install' }, { value: 'env', label: 'Env vars' }, { value: 'wrap', label: 'Persistent command' }]
-    : [{ value: 'env', label: 'Env vars' }];
+    ? [{ value: 'quick', label: t('Quick install') }, { value: 'env', label: t('Env vars') }, { value: 'wrap', label: t('Persistent command') }]
+    : [{ value: 'env', label: t('Env vars') }];
   const m: ConnectMethod = methods.some((x) => x.value === method) ? method : 'env';
 
   let text: string;
   let hint: ReactNode;
   if (m === 'quick') {
     text = os === 'windows' ? psQuick(base, token) : unixQuick(base, token);
-    hint = <>One line — sets up the persistent <span className="mono">claude-proxy</span> command.</>;
+    hint = tNode('One line. Installs the {cmd} command.', { cmd: <span className="mono">claude-proxy</span> });
   } else if (m === 'wrap') {
     text = os === 'windows' ? psWrapper(base, token) : unixWrapper(base, token);
-    hint = <>Paste once, then run <span className="mono">claude-proxy [args]</span>.</>;
+    hint = tNode('Paste once, then run {cmd}.', { cmd: <span className="mono">claude-proxy [args]</span> });
   } else {
     text = os === 'windows' ? (cmd ? cmdEnvRun(base, token) : psEnvRun(base, token)) : unixEnvRun(base, token);
-    hint = <>Set the variables and run{cmd && wrapper ? <> · the persistent <span className="mono">claude-proxy</span> command is on the PowerShell tab</> : null}.</>;
+    hint = cmd && wrapper
+      ? tNode('Set the variables and run. The {cmd} command is on the PowerShell tab.', { cmd: <span className="mono">claude-proxy</span> })
+      : t('Set the variables and run.');
   }
 
   return (
@@ -488,7 +502,7 @@ export interface WizardStep {
   skip?: boolean;
 }
 
-export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom', error, footStart }: {
+export function Wizard({ steps, onFinish, finishLabel, busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom', error, footStart }: {
   steps: WizardStep[]; onFinish: () => void; finishLabel?: string; busy?: boolean; onCancel?: () => void;
   /** Rendered first in the button row — a destructive action that belongs to the dialog, not to a step. */
   footStart?: ReactNode;
@@ -507,8 +521,8 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
   const last = idx === live.length - 1;
   const toggle = (
     <button type="button" className="ghost sm wizard-toggle" onClick={() => setMode(mode === 'steps' ? 'all' : 'steps')}
-      title={mode === 'steps' ? 'Show every step on one page' : 'Go through the steps one at a time'}>
-      {mode === 'steps' ? 'Configure all at once' : 'Wizard'}
+      title={mode === 'steps' ? t('Show all steps on one page') : t('One step at a time')}>
+      {mode === 'steps' ? t('Configure all at once') : t('Wizard')}
     </button>
   );
 
@@ -526,7 +540,7 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
                 </li>
               ))}
             </ol>
-          ) : <span className="hint">All settings</span>}
+          ) : <span className="hint">{t('All settings')}</span>}
           {togglePlacement === 'top' && toggle}
         </div>
       )}
@@ -552,13 +566,13 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
       {error && <div className="err wizard-err" role="alert">{error}</div>}
       <div className="wizard-foot">
         {footStart}
-        {onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel</button>}
+        {onCancel && <button type="button" className="ghost" onClick={onCancel}>{t('Cancel')}</button>}
         {togglePlacement === 'bottom' && toggle}
         <span className="grow" />
-        {mode === 'steps' && idx > 0 && <button type="button" className="ghost" onClick={() => setAt(idx - 1)}>Back</button>}
+        {mode === 'steps' && idx > 0 && <button type="button" className="ghost" onClick={() => setAt(idx - 1)}>{t('Back')}</button>}
         {mode === 'steps' && !last
-          ? <button type="button" disabled={!!cur.invalid} title={cur.invalid ?? undefined} onClick={() => setAt(idx + 1)}>Next</button>
-          : <button type="button" disabled={busy || !!firstInvalid} title={firstInvalid?.invalid ?? undefined} onClick={onFinish}>{busy ? '…' : finishLabel}</button>}
+          ? <button type="button" disabled={!!cur.invalid} title={cur.invalid ?? undefined} onClick={() => setAt(idx + 1)}>{t('Next')}</button>
+          : <button type="button" disabled={busy || !!firstInvalid} title={firstInvalid?.invalid ?? undefined} onClick={onFinish}>{busy ? '…' : finishLabel ?? t('Finish')}</button>}
       </div>
     </div>
   );
@@ -595,14 +609,15 @@ export function usePaged<T>(items: T[], match: (item: T, q: string) => boolean, 
   };
 }
 
-export function ListSearch({ value, onChange, placeholder = 'Search…', count }: {
+export function ListSearch({ value, onChange, placeholder: ph, count }: {
   value: string; onChange: (v: string) => void; placeholder?: string; count?: ReactNode;
 }) {
+  const placeholder = ph ?? t('Search…');
   return (
     <div className="list-search">
       <Icon name="search" size={15} />
       <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} />
-      {value && <button type="button" className="x" onClick={() => onChange('')} aria-label="Clear">×</button>}
+      {value && <button type="button" className="x" onClick={() => onChange('')} aria-label={t('Clear')}>×</button>}
       {count != null && <span className="hint">{count}</span>}
     </div>
   );
@@ -612,9 +627,9 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
   if (pages <= 1) return null;
   return (
     <div className="pager">
-      <button type="button" className="ghost sm" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="Previous page">‹</button>
+      <button type="button" className="ghost sm" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label={t('Previous page')}>‹</button>
       <span className="hint pager-pos">{page + 1} / {pages}</span>
-      <button type="button" className="ghost sm" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label="Next page">›</button>
+      <button type="button" className="ghost sm" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} aria-label={t('Next page')}>›</button>
     </div>
   );
 }
@@ -628,7 +643,7 @@ export function TotalLimitNote({ used, limit }: { used?: number; limit?: number 
   const spent = used ?? 0;
   return (
     <p className="hint" style={{ margin: '8px 0 0' }} data-testid="total-limit">
-      Total today (all sources) <b style={{ color: spent >= limit ? 'var(--bad)' : 'var(--text)' }}>{fmtUsd(spent)}</b> / {fmtUsd(limit)}
+      {t('Total today (all sources)')} <b style={{ color: spent >= limit ? 'var(--bad)' : 'var(--text)' }}>{fmtUsd(spent)}</b> / {fmtUsd(limit)}
     </p>
   );
 }

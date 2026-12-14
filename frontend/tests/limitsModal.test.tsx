@@ -43,7 +43,7 @@ describe('total daily limit', () => {
     render(<RoleModal role={role(3, { name: 'team' })} ctx={ctx([role(3, { name: 'team' })])} onClose={() => {}} onSaved={onSaved} />);
     fireEvent.click(screen.getByRole('button', { name: 'Configure all at once' }));
     expect(limitLabels()).toEqual(['Total (all sources)', 'Claude Code proxy', 'API routing', 'Built-in chat']);
-    expect(screen.getByText(/caps proxy \+ routing \+ chat together/)).toBeTruthy();
+    expect(screen.getByText(/proxy \+ routing \+ chat combined/)).toBeTruthy();
     fireEvent.click(switchOf('Total (all sources)'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -91,7 +91,7 @@ describe('system role', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configure all at once' }));
     expect((screen.getByDisplayValue('admin') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Delete role' })).toBeNull();
-    expect(screen.getByText("System role — can't be deleted.")).toBeTruthy();
+    expect(screen.getByText("System role, can't be deleted.")).toBeTruthy();
     const adminBox = document.querySelector('[data-perm="ADMIN"] input') as HTMLInputElement;
     expect(adminBox.checked).toBe(true);
     expect(adminBox.disabled).toBe(true);

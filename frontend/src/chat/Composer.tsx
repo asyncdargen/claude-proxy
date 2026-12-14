@@ -4,6 +4,7 @@ import { Icon } from '../ui';
 import { Attachments } from './ChatThread';
 import { useAutoGrow } from './ChatSidebar';
 import { ModelPicker } from './ModelPicker';
+import { t } from '../i18n';
 
 /**
  * The composer. Uploads happen as soon as a file is attached, so sending is instant and the
@@ -70,7 +71,7 @@ export function Composer({
           ref={ref}
           value={value}
           rows={1}
-          placeholder={disabled ? 'Chat is unavailable' : 'Message Claude…'}
+          placeholder={disabled ? t('Chat is unavailable') : t('Message Claude…')}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
           onPaste={(e) => {
@@ -89,27 +90,27 @@ export function Composer({
         <div className="composer-bar">
           <div className="left">
             <button className="ghost icon" onClick={() => fileInput.current?.click()} disabled={busy || disabled}
-              title="Attach an image, PDF or text file" aria-label="Attach a file">
+              title={t('Attach an image, PDF or text file')} aria-label={t('Attach a file')}>
               <Icon name={busy ? 'dots' : 'clip'} size={17} />
             </button>
             <button className={'chip' + (webSearch ? ' on' : '')} onClick={() => onWebSearch(!webSearch)}
-              title="Let Claude search the web" aria-pressed={webSearch}>
-              <Icon name="globe" size={14} /><span>Search</span>
+              title={t('Search the web')} aria-pressed={webSearch}>
+              <Icon name="globe" size={14} /><span>{t('Search')}</span>
             </button>
             <button className={'chip' + (thinking ? ' on' : '')} onClick={() => onThinking(!thinking)}
-              title="Extended thinking — slower, better on hard problems" aria-pressed={thinking}>
-              <Icon name="brain" size={14} /><span>Think</span>
+              title={t('Extended thinking: slower, better on hard problems')} aria-pressed={thinking}>
+              <Icon name="brain" size={14} /><span>{t('Think')}</span>
             </button>
           </div>
           <div className="right">
             {hint && <span className="hint composer-hint">{hint}</span>}
             <ModelPicker models={models} value={model} onChange={onModel} disabled={disabled} />
             {streaming ? (
-              <button className="stop" onClick={onStop} aria-label="Stop generating">
-                <Icon name="stop" size={15} /><span>Stop</span>
+              <button className="stop" onClick={onStop} aria-label={t('Stop generating')}>
+                <Icon name="stop" size={15} /><span>{t('Stop')}</span>
               </button>
             ) : (
-              <button className="send" onClick={onSend} disabled={!canSend} aria-label="Send">
+              <button className="send" onClick={onSend} disabled={!canSend} aria-label={t('Send')}>
                 <Icon name="send" size={16} />
               </button>
             )}

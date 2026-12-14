@@ -7,10 +7,11 @@ import { ChartMode, SERIES_COLORS, StackedChart } from '../Chart';
 import { bucketUnit, fmtBucketSpan, fmtBucketTime, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../liveRange';
 import { Check, fmtDate, ListSearch, Pager, PAGE, SortTh, useChartMode, usePaged, useSort } from '../ui';
 import { Legend, RangeControls, todayLocal } from './statsShared';
+import { t } from '../i18n';
 
 export function seriesLabel(s: TokenUsageSeries): string {
-  if (s.tokenId == null) return 'unattributed';
-  return s.name ?? `deleted #${s.tokenId}`;
+  if (s.tokenId == null) return t('unattributed');
+  return s.name ?? t('deleted #{id}', { id: s.tokenId });
 }
 
 export type UsageItem = ReturnType<typeof usageItems>[number];
@@ -63,6 +64,13 @@ export function filterUsage(items: UsageItem[], f: UsageFilter) {
 
 /** Axis + tooltip label formatters for a live payload (ISO bucket starts on the viewer's clock);
     empty for day payloads, whose date labels the chart formats itself. */
+/** bucketUnit() speaks English ("day", "hour", "6 h", "30 min"); this puts it in the UI language. */
+function unitLabel(unit: string): string {
+  const m = /^(\d+) (h|min)$/.exec(unit);
+  if (m) return t(m[2] === 'h' ? '{n} h' : '{n} min', { n: m[1] });
+  return t(unit);
+}
+
 export function liveLabels(bucketSeconds?: number | null): { xLabel?: (d: string) => string; tipLabel?: (d: string) => string } {
   if (!bucketSeconds) return {};
   return { xLabel: fmtBucketTime, tipLabel: (d) => fmtBucketSpan(d, bucketSeconds) };
@@ -82,12 +90,12 @@ export function TokenUsageChartsRow({ data, mode, items: only }: { data: TokenUs
     setHidden((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   }
 
-  const unit = bucketUnit(data.bucketSeconds);
+  const unit = unitLabel(bucketUnit(data.bucketSeconds));
   const labels = liveLabels(data.bucketSeconds);
   const charts: { title: string; pick: (s: TokenUsageSeries) => number[]; fmt: (n: number) => string }[] = [
-    { title: `Spend per ${unit}`, pick: (s) => s.cost, fmt: fmtUsd },
-    { title: `Tokens per ${unit}`, pick: (s) => s.tokens, fmt: fmtTokens },
-    { title: `Requests per ${unit}`, pick: (s) => s.requests, fmt: (n) => n.toLocaleString() },
+    { title: t('Spend per {unit}', { unit }), pick: (s) => s.cost, fmt: fmtUsd },
+    { title: t('Tokens per {unit}', { unit }), pick: (s) => s.tokens, fmt: fmtTokens },
+    { title: t('Requests per {unit}', { unit }), pick: (s) => s.requests, fmt: (n) => n.toLocaleString() },
   ];
 
   return (
@@ -106,13 +114,13 @@ export function TokenUsageChartsRow({ data, mode, items: only }: { data: TokenUs
 
 /** Today's spend on one datapath against its daily limit, which runs on UTC days. */
 export function SpendToday({ spent, limit, none }: { spent: number; limit: number | null; none: string }) {
-  if (limit == null) return <p className="tk-spend"><b>{fmtUsd(spent)}</b> spent today <span className="hint">· {none}</span></p>;
+  if (limit == null) return <p className="tk-spend">{t('Spent today')} <b>{fmtUsd(spent)}</b> <span className="hint">· {none}</span></p>;
   return (
     <>
       <div className="tk-spend tk-spend-row">
-        <span><b>{fmtUsd(spent)}</b> / {fmtUsd(limit)} spent today</span>
+        <span>{t('Spent today')} <b>{fmtUsd(spent)}</b> / {fmtUsd(limit)}</span>
         {/* the limit runs on UTC days regardless of your clock — say when it lifts */}
-        <span className="hint">resets in {fmtUntilUtcMidnight()} · 00:00 UTC</span>
+        <span className="hint">{t('Resets in {time} (00:00 UTC)', { time: fmtUntilUtcMidnight() })}</span>
       </div>
       <div className="bar"><span style={{ width: `${Math.min(100, Math.round((spent / limit) * 100))}%` }} /></div>
     </>
@@ -142,50 +150,51 @@ function UsageByToken({ data, days, setDays, endDate, setEndDate, mode, setMode,
     cost: (r) => r.cost, total: (r) => r.it.s.totalCost,
   });
   const list = usePaged(sort.rows, (r, q) => r.it.label.toLowerCase().includes(q), PAGE);
-  const period = live ? 'Range' : 'Period';
+  const periodCost = live ? t('Range cost') : t('Period cost');
+  const periodHint = live ? t('Spend in the selected range') : t('Spend in the selected period');
 
   return (
     <>
       <div className="section-head">
-        <h2>Usage by token</h2>
-        {rows.length > PAGE && <ListSearch value={list.q} onChange={list.setQ} placeholder="Search usage…" />}
+        <h2>{t('Usage by token')}</h2>
+        {rows.length > PAGE && <ListSearch value={list.q} onChange={list.setQ} placeholder={t('Search usage…')} />}
       </div>
       <RangeControls days={days} onDays={setDays} endDate={endDate} onEndDate={setEndDate} mode={mode} onMode={setMode}
         live={live} onLive={setLive} />
       <div className="tk-filters">
         <Check checked={filter.hideDeleted} onChange={(v) => setFilter({ ...filter, hideDeleted: v })}
-          label={<>Hide deleted{deleted > 0 && <span className="hint"> ({deleted})</span>}</>} />
+          label={<>{t('Hide deleted')}{deleted > 0 && <span className="hint"> ({deleted})</span>}</>} />
         <Check checked={filter.hideUnused} onChange={(v) => setFilter({ ...filter, hideUnused: v })}
-          label={<>Hide unused in period{unused > 0 && <span className="hint"> ({unused})</span>}</>} />
-        {hiddenCount > 0 && <span className="hint" data-testid="usage-hidden">{hiddenCount} hidden</span>}
+          label={<>{t('Hide unused in period')}{unused > 0 && <span className="hint"> ({unused})</span>}</>} />
+        {hiddenCount > 0 && <span className="hint" data-testid="usage-hidden">{t('{n} hidden', { n: hiddenCount })}</span>}
       </div>
 
       {shown.length === 0 ? (
-        <p className="empty tk-empty">No token {filter.hideUnused ? 'was used in this period' : 'matches the filters'}.</p>
+        <p className="empty tk-empty">{filter.hideUnused ? t('No tokens used in this period.') : t('No tokens match the filters.')}</p>
       ) : (
         <>
           <div className="tablewrap">
-            <table className="rtable" aria-label="Usage by token">
+            <table className="rtable" aria-label={t('Usage by token')}>
               <thead>
                 <tr>
-                  <SortTh k="name" sort={sort}>Token</SortTh>
-                  <SortTh k="requests" sort={sort} className="num">Requests</SortTh>
-                  <SortTh k="tokens" sort={sort} className="num">Tokens</SortTh>
-                  <SortTh k="cost" sort={sort} className="num" title={`Spend in the selected ${period.toLowerCase()}`}>{period} cost</SortTh>
-                  <SortTh k="total" sort={sort} className="num col-md" title="All-time spend">All-time</SortTh>
+                  <SortTh k="name" sort={sort}>{t('Token')}</SortTh>
+                  <SortTh k="requests" sort={sort} className="num">{t('Requests')}</SortTh>
+                  <SortTh k="tokens" sort={sort} className="num">{t('Tokens')}</SortTh>
+                  <SortTh k="cost" sort={sort} className="num" title={periodHint}>{periodCost}</SortTh>
+                  <SortTh k="total" sort={sort} className="num col-md" title={t('All-time spend')}>{t('All-time')}</SortTh>
                 </tr>
               </thead>
               <tbody>
                 {list.rows.map(({ it, requests, tokens, cost }) => (
                   <tr key={it.key} className={isDeletedSeries(it.s) ? 'off' : undefined}>
                     <td className="cell-main"><span className="lg"><span className="sw" style={{ background: it.color }} /><span className="trunc" title={it.label}>{it.label}</span></span></td>
-                    <td className="num" data-label="Requests">{requests.toLocaleString()}</td>
-                    <td className="num" data-label="Tokens">{fmtTokens(tokens)}</td>
-                    <td className="num" data-label={`${period} cost`}>{fmtUsd(cost)}</td>
-                    <td className="num col-md" data-label="All-time">{fmtUsd(it.s.totalCost)}</td>
+                    <td className="num" data-label={t('Requests')}>{requests.toLocaleString()}</td>
+                    <td className="num" data-label={t('Tokens')}>{fmtTokens(tokens)}</td>
+                    <td className="num" data-label={periodCost}>{fmtUsd(cost)}</td>
+                    <td className="num col-md" data-label={t('All-time')}>{fmtUsd(it.s.totalCost)}</td>
                   </tr>
                 ))}
-                {list.matched === 0 && <tr><td colSpan={5} className="empty">No token matches “{list.q}”.</td></tr>}
+                {list.matched === 0 && <tr><td colSpan={5} className="empty">{t('No tokens match “{q}”.', { q: list.q })}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -246,9 +255,9 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
   return (
     <>
       <div className="section-head">
-        <h2>Your tokens</h2>
+        <h2>{t('Your tokens')}</h2>
         {tokens.length > PAGE && (
-          <ListSearch value={list.q} onChange={list.setQ} placeholder="Search tokens…"
+          <ListSearch value={list.q} onChange={list.setQ} placeholder={t('Search tokens…')}
             count={list.q ? `${list.matched} / ${list.total}` : undefined} />
         )}
       </div>
@@ -256,42 +265,42 @@ export function TokenUsageSection({ source, tokens, onDelete, onToggle, onEdit, 
         <table className="rtable">
           <thead>
             <tr>
-              <SortTh k="name" sort={sort}>Name</SortTh>
-              <SortTh k="created" sort={sort} className="col-lg">Created</SortTh>
-              <SortTh k="used" sort={sort} className="col-md">Last used</SortTh>
-              <SortTh k="tokens" sort={sort} className="num" title="All-time">Tokens</SortTh>
-              <SortTh k="cost" sort={sort} className="num" title="All-time">Cost</SortTh>
-              <th><span className="sr-only">Actions</span></th>
+              <SortTh k="name" sort={sort}>{t('Name')}</SortTh>
+              <SortTh k="created" sort={sort} className="col-lg">{t('Created')}</SortTh>
+              <SortTh k="used" sort={sort} className="col-md">{t('Last used')}</SortTh>
+              <SortTh k="tokens" sort={sort} className="num" title={t('All-time')}>{t('Tokens')}</SortTh>
+              <SortTh k="cost" sort={sort} className="num" title={t('All-time')}>{t('Cost')}</SortTh>
+              <th><span className="sr-only">{t('Actions')}</span></th>
             </tr>
           </thead>
           <tbody>
-            {list.rows.map((t) => {
-              const u = totals.get(t.id);
+            {list.rows.map((tk) => {
+              const u = totals.get(tk.id);
               return (
-                <tr key={t.id} className={t.enabled ? undefined : 'off'}>
+                <tr key={tk.id} className={tk.enabled ? undefined : 'off'}>
                   <td className="cell-main cell-wrap">
                     <div className="name-line">
-                      <span className="trunc" title={t.name}>{t.name}</span>
-                      {!t.enabled && <span className="badge muted">disabled</span>}
-                      {t.service && <span className="badge muted" title="Shown apart from you in window attribution">service</span>}
-                      {t.systemPrompt && <span className="badge accent" title={t.systemPrompt}>prompt</span>}
-                      {t.defaultModel && <span className="badge accent mono trunc" title={`Every request of this token runs on ${t.defaultModel}`}>{t.defaultModel}</span>}
+                      <span className="trunc" title={tk.name}>{tk.name}</span>
+                      {!tk.enabled && <span className="badge muted">{t('disabled')}</span>}
+                      {tk.service && <span className="badge muted" title={t('Shown separately in window attribution')}>{t('service')}</span>}
+                      {tk.systemPrompt && <span className="badge accent" title={tk.systemPrompt}>{t('prompt')}</span>}
+                      {tk.defaultModel && <span className="badge accent mono trunc" title={t('All requests use {model}', { model: tk.defaultModel })}>{tk.defaultModel}</span>}
                     </div>
                   </td>
-                  <td className="hint col-lg" data-label="Created">{fmtDate(t.createdAt)}</td>
-                  <td className="hint col-md" data-label="Last used">{t.lastUsedAt ? fmtDate(t.lastUsedAt) : 'never'}</td>
-                  <td className="num" data-label="Tokens">{u ? fmtTokens(u.totalTokens) : '—'}</td>
-                  <td className="num" data-label="Cost">{u ? fmtUsd(u.totalCost) : '—'}</td>
+                  <td className="hint col-lg" data-label={t('Created')}>{fmtDate(tk.createdAt)}</td>
+                  <td className="hint col-md" data-label={t('Last used')}>{tk.lastUsedAt ? fmtDate(tk.lastUsedAt) : t('never')}</td>
+                  <td className="num" data-label={t('Tokens')}>{u ? fmtTokens(u.totalTokens) : '—'}</td>
+                  <td className="num" data-label={t('Cost')}>{u ? fmtUsd(u.totalCost) : '—'}</td>
                   <td className="cell-actions">
                     <div className="row-actions">
                       {onEdit
-                        ? <button className="sm ghost" onClick={() => onEdit(t)}>Edit</button>
+                        ? <button className="sm ghost" onClick={() => onEdit(tk)}>{t('Edit')}</button>
                         : (
-                          <button className="sm ghost" onClick={() => onToggle(t.id, !t.enabled)}>
-                            {t.enabled ? 'Disable' : 'Enable'}
+                          <button className="sm ghost" onClick={() => onToggle(tk.id, !tk.enabled)}>
+                            {tk.enabled ? t('Disable') : t('Enable')}
                           </button>
                         )}
-                      <button className="sm danger" onClick={() => onDelete(t.id)}>Delete</button>
+                      <button className="sm danger" onClick={() => onDelete(tk.id)}>{t('Delete')}</button>
                     </div>
                   </td>
                 </tr>

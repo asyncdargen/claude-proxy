@@ -3,6 +3,7 @@ import { ChatTurn, streamChat } from '../api';
 import { Icon } from '../ui';
 import { Markdown } from './Markdown';
 import { useAutoGrow } from './ChatSidebar';
+import { t } from '../i18n';
 
 /**
  * A side question about the open conversation.
@@ -58,15 +59,14 @@ export function AskPanel({ history, model, onClose, onAdd }: {
   return (
     <div className="askpanel">
       <div className="askpanel-head">
-        <span className="t"><Icon name="ask" size={15} />Ask about this chat</span>
-        <button className="x" onClick={onClose} aria-label="Close">×</button>
+        <span className="t"><Icon name="ask" size={15} />{t('Ask about this chat')}</span>
+        <button className="x" onClick={onClose} aria-label={t('Close')}>×</button>
       </div>
 
       <div className="askpanel-body">
         {!asked && (
           <p className="hint" style={{ marginTop: 0 }}>
-            Answered from this conversation's context, off to the side — nothing is added to the
-            thread unless you say so.
+            {t('Answered from this chat. Nothing is added unless you choose to.')}
           </p>
         )}
         {asked && <div className="askpanel-q">{asked}</div>}
@@ -78,7 +78,7 @@ export function AskPanel({ history, model, onClose, onAdd }: {
 
       <div className="askpanel-foot">
         <textarea
-          ref={ref} value={question} rows={1} placeholder="e.g. what did we settle on?"
+          ref={ref} value={question} rows={1} placeholder={t('e.g. what did we settle on?')}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); }
@@ -88,17 +88,17 @@ export function AskPanel({ history, model, onClose, onAdd }: {
           {answer && !busy && (
             <button className="ghost sm" style={{ marginRight: 'auto' }}
               onClick={() => { setAsked(''); setAnswer(''); setQuestion(''); }}>
-              Discard
+              {t('Discard')}
             </button>
           )}
           {answer && !busy && (
             <button className="sm" onClick={async () => { await onAdd(asked, answer); onClose(); }}>
-              Add to chat
+              {t('Add to chat')}
             </button>
           )}
           {busy
-            ? <button className="ghost sm" onClick={() => abort.current?.abort()}>Stop</button>
-            : <button className="sm" disabled={!question.trim()} onClick={ask}>Ask</button>}
+            ? <button className="ghost sm" onClick={() => abort.current?.abort()}>{t('Stop')}</button>
+            : <button className="sm" disabled={!question.trim()} onClick={ask}>{t('Ask')}</button>}
         </div>
       </div>
     </div>

@@ -2,10 +2,11 @@
 // so the role and user dialogs can show what an unsaved change would grant. The server stays the
 // authority: what it enforces is GET /api/users/{id}/access.
 import type { LimitKindKey, RoleDto, RoleLimits } from './api';
+import { t } from './i18n';
 
 // The total comes first: it is the one an admin usually wants; the per-source ones narrow it further.
 export const LIMIT_KINDS: { key: LimitKindKey; field: keyof RoleLimits; label: string; hint: string }[] = [
-  { key: 'total', field: 'dailyTotalCostLimit', label: 'Total (all sources)', hint: 'caps proxy + routing + chat together; per-source limits still apply' },
+  { key: 'total', field: 'dailyTotalCostLimit', label: 'Total (all sources)', hint: 'proxy + routing + chat combined' },
   { key: 'proxy', field: 'dailyCostLimit', label: 'Claude Code proxy', hint: 'cxp_ tokens' },
   { key: 'routing', field: 'dailyRoutingCostLimit', label: 'API routing', hint: 'OpenAI/Anthropic gateways' },
   { key: 'chat', field: 'dailyChatCostLimit', label: 'Built-in chat', hint: 'chat page' },
@@ -120,7 +121,7 @@ export function resolveUser(
   extraGroups.forEach((g) => add(groups, g, 'individual'));
   LIMIT_KINDS.forEach(({ key, field }) => { if (individual[field] != null) limits[key] = { value: individual[field], source: 'user' }; });
 
-  const label = (origin: string, via: RoleNode) => (origin === via.name ? origin : `${origin} via ${via.name}`);
+  const label = (origin: string, via: RoleNode) => (origin === via.name ? origin : t('{origin} via {role}', { origin, role: via.name }));
   for (const r of assigned) {
     const eff = roleEffective(r, byId);
     eff.permissions.forEach((origin, p) => { add(permissions, p, label(origin, r)); add(fromRoles, p, label(origin, r)); });
@@ -139,7 +140,8 @@ export function resolveUser(
 }
 
 export function describeLimit(l: LimitResolution, fmt: (n: number) => string): string {
-  if (l.value == null) return 'no limit';
-  if (l.source === 'user') return `${fmt(l.value)}/day · individual`;
-  return `${fmt(l.value)}/day · from ${l.role}${l.via ? ` via ${l.via}` : ''}`;
+  if (l.value == null) return t('no limit');
+  if (l.source === 'user') return t('{amount}/day · individual', { amount: fmt(l.value) });
+  return l.via ? t('{amount}/day · from {role} via {via}', { amount: fmt(l.value), role: l.role!, via: l.via })
+    : t('{amount}/day · from {role}', { amount: fmt(l.value), role: l.role! });
 }
