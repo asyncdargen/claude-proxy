@@ -91,11 +91,11 @@ export function Tokens() {
         {err && <div className="err">{err}</div>}
         {tok && (
           <div className="tokenreveal">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <b>New token — copy it now, it won't be shown again</b>
+            <b>New token — copy it now, it won't be shown again</b>
+            <div className="copyfield" style={{ marginTop: 8 }}>
+              <span className="mono">{tok}</span>
               <Copy text={tok} label="Copy token" />
             </div>
-            <div className="mono" style={{ marginTop: 8, wordBreak: 'break-all' }}>{tok}</div>
           </div>
         )}
         <div style={{ marginTop: 14 }}>

@@ -456,8 +456,10 @@ export interface WizardStep {
   skip?: boolean;
 }
 
-export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom' }: {
+export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom', error }: {
   steps: WizardStep[]; onFinish: () => void; finishLabel?: string; busy?: boolean; onCancel?: () => void;
+  /** Shown right above the buttons, outside the scrolling part, so it is never scrolled away. */
+  error?: ReactNode;
   initialMode?: 'steps' | 'all';
   /** Where the Wizard / all-at-once switch sits: next to Back/Next in dialogs, on top for pages. */
   togglePlacement?: 'top' | 'bottom';
@@ -513,6 +515,7 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
         </div>
       )}
 
+      {error && <div className="err wizard-err" role="alert">{error}</div>}
       <div className="wizard-foot">
         {onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel</button>}
         {togglePlacement === 'bottom' && toggle}

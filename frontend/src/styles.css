@@ -431,11 +431,12 @@ select:hover { border-color: var(--accent); }
 
 /* ---- modal ---- */
 .overlay { position: fixed; inset: 0; background: rgba(20, 14, 6, .5); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 20px; }
-.modal { background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius); width: 520px; max-width: 100%; max-height: 88dvh; overflow: auto; box-shadow: 0 24px 60px rgba(20, 14, 6, .35); }
-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
+/* Head and foot stay put; only the body scrolls. */
+.modal { background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--radius); width: 520px; max-width: 100%; max-height: 88dvh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(20, 14, 6, .35); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--border); flex: none; background: var(--panel); }
 .modal-head h3 { margin: 0; font-size: 17px; }
-.modal-body { padding: 20px; }
-.modal-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 16px 20px; border-top: 1px solid var(--border); position: sticky; bottom: 0; background: var(--panel); }
+.modal-body { padding: 20px; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.modal-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 16px 20px; border-top: 1px solid var(--border); flex: none; background: var(--panel); }
 .x { background: transparent; color: var(--muted); border: none; font-size: 20px; padding: 0 4px; }
 .x:hover { color: var(--text); filter: none; }
 
@@ -1283,3 +1284,32 @@ tbody tr.off td:not(.cell-actions) { opacity: .62; }
 
 /* borderless fields inside a framed box: the frame shows focus, a halo would double it */
 .composer-box textarea:focus-visible, .list-search input:focus-visible { box-shadow: none; }
+
+/* A wizard filling a dialog: the step tabs and the button row are fixed, only the step scrolls. */
+.modal-body:has(> .wizard) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.modal-body > .wizard { flex: 1 1 auto; min-height: 0; gap: 0; }
+.modal-body > .wizard > .wizard-top { flex: none; padding: 14px 20px 12px; border-bottom: 1px solid var(--border); }
+.modal-body > .wizard > .wizard-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+.modal-body > .wizard > .wizard-err { flex: none; margin: 0 20px 10px; }
+.modal-body > .wizard > .wizard-foot { flex: none; padding: 12px 20px 16px; background: var(--panel); }
+/* On a page (Settings) the page scrolls: pin the tabs and the buttons to its edges instead. */
+.panel > .wizard > .wizard-top { position: sticky; top: 0; z-index: 2; background: var(--panel); margin: -20px -20px 0; padding: 14px 20px;
+  border-bottom: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -40px 0 0 var(--panel); /* covers the scroller's top padding the page scrolls through */ }
+.panel > .wizard > .wizard-foot { position: sticky; bottom: 0; z-index: 2; background: var(--panel); margin: 0 -20px -20px; padding: 14px 20px;
+  border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 40px 0 0 var(--panel); }
+
+/* ---- scrollbars: thin, theme-tinted, only visible as a thumb (no grey gutter) ---- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent; }
+*:hover { scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 38%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--muted) 65%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* A value with its copy button beside it (base URLs): the button sits in the field, not floating. */
+.copyfield { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--panel-2); min-width: 0; }
+.copyfield .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.copyfield .copybtn { position: static; flex: none; }

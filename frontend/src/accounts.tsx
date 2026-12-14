@@ -866,8 +866,7 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
 
   return (
     <Modal title={`Edit ${a.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} />
-      {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
+      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} error={err} />
     </Modal>
   );
 }
@@ -1042,8 +1041,7 @@ export function AddAccountModal({ scope, groups, accountApi, onClose, onDone }: 
   return (
     <Modal title={isGlobal ? 'Add account' : 'Add my account'} onClose={onClose} width={640}>
       <Wizard steps={steps} finishLabel={method === 'oauth' ? 'Complete & add' : 'Add account'} busy={busy}
-        onFinish={method === 'oauth' ? completeOauth : submitCred} onCancel={onClose} />
-      {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
+        onFinish={method === 'oauth' ? completeOauth : submitCred} onCancel={onClose} error={err} />
     </Modal>
   );
 }

@@ -144,11 +144,11 @@ export function RoutingTokens() {
             { value: 'curl', label: 'curl' },
           ]} />
         </div>
-        <div className="row" style={{ justifyContent: 'space-between', margin: '10px 0 4px' }}>
-          <span className="hint">Base URL</span>
-          <Copy text={base} label="Copy base URL" />
+        <div className="hint" style={{ margin: '12px 0 6px' }}>Base URL</div>
+        <div className="copyfield">
+          <span className="mono">{base}</span>
+          <Copy text={base} label="Copy" />
         </div>
-        <div className="mono" style={{ wordBreak: 'break-all' }}>{base}</div>
 
         <div className="row" style={{ marginTop: 14 }}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. my-app)" onKeyDown={(e) => e.key === 'Enter' && create()} />
@@ -157,11 +157,11 @@ export function RoutingTokens() {
         {err && <div className="err">{err}</div>}
         {tok && (
           <div className="tokenreveal">
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <b>New token — copy it now, it won't be shown again</b>
+            <b>New token — copy it now, it won't be shown again</b>
+            <div className="copyfield" style={{ marginTop: 8 }}>
+              <span className="mono">{tok}</span>
               <Copy text={tok} label="Copy token" />
             </div>
-            <div className="mono" style={{ marginTop: 8, wordBreak: 'break-all' }}>{tok}</div>
           </div>
         )}
         <p className="hint" style={{ marginBottom: 4, marginTop: 12 }}>

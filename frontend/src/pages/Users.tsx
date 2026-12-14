@@ -352,8 +352,7 @@ function RoleModal({ role, ctx, onClose, onSaved }: { role: RoleDto | null; ctx:
 
   return (
     <Modal title={isNew ? 'New role' : `Role · ${role!.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel={isNew ? 'Create role' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} />
-      {err && <div className="err">{err}</div>}
+      <Wizard steps={steps} finishLabel={isNew ? 'Create role' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} error={err} />
     </Modal>
   );
 }
@@ -509,8 +508,7 @@ function UserModal({ user, ctx, meId, onClose, onSaved }: {
 
   return (
     <Modal title={isNew ? 'New user' : `User · ${user!.username}`} onClose={onClose} width={680}>
-      <Wizard steps={steps} finishLabel={isNew ? 'Create user' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} />
-      {err && <div className="err">{err}</div>}
+      <Wizard steps={steps} finishLabel={isNew ? 'Create user' : 'Save'} busy={busy} onFinish={save} onCancel={onClose} error={err} />
       {accountsOpen && user && <UserAccountsModal user={user} onClose={() => setAccountsOpen(false)} />}
     </Modal>
   );
