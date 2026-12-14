@@ -194,3 +194,20 @@ class ChatPromptTest {
 }
 
 private val kotlinx.serialization.json.JsonPrimitive.int: Int get() = content.toInt()
+
+class ChatEffortTest {
+    @Test
+    fun `effort goes into output_config only where the model takes it, clamped to its range`() {
+        assertEquals("xhigh", ChatPrompt.effortFor("claude-opus-5-5", "xhigh"))
+        assertEquals("max", ChatPrompt.effortFor("claude-fable-5-1", "MAX"))
+        assertEquals("high", ChatPrompt.effortFor("claude-sonnet-4-6", "xhigh"))
+        assertEquals("high", ChatPrompt.effortFor("claude-opus-4-5-20251101", "max"))
+        assertNull(ChatPrompt.effortFor("claude-haiku-4-5-20251001", "low"))
+        assertNull(ChatPrompt.effortFor("claude-sonnet-4-5", "low"))
+        assertNull(ChatPrompt.effortFor("claude-opus-5-5", "turbo"))
+        assertNull(ChatPrompt.effortFor("claude-opus-5-5", null))
+        val body = ChatPrompt.body("claude-opus-5-5", JsonArray(emptyList()), emptyList(), effort = "low")
+        assertEquals("low", body["output_config"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
+        assertNull(ChatPrompt.body("claude-haiku-4-5-20251001", JsonArray(emptyList()), emptyList(), effort = "low")["output_config"])
+    }
+}

@@ -129,6 +129,20 @@ server {
         try_files $uri /index.html;
     }
 
+    # The service worker and the manifest must be revalidated too: a long-cached sw.js would
+    # pin every installed client to an old worker.
+    location = /sw.js {
+        include /etc/nginx/spa_gzip.conf;
+        try_files $uri =404;
+        add_header Cache-Control "no-cache";
+    }
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        try_files $uri =404;
+        add_header Cache-Control "no-cache";
+    }
+
     # index.html must be revalidated on every load, or a deploy won't reach clients (it names
     # the hashed chunks). no-cache, not no-store: an unchanged page still answers 304.
     location = /index.html {

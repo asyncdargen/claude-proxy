@@ -4,7 +4,7 @@ import {
   api, ChatAttachmentDto, ChatDto, ChatModelDto, ChatSettingsDto, ChatStreamBody, ChatStreamEvent,
   ChatTurn, continueChatStream, streamChat,
 } from '../api';
-import { AnchoredMenu, Icon } from '../ui';
+import { AnchoredMenu, Icon, MenuItem, MenuSep } from '../ui';
 import { ChatSidebar } from '../chat/ChatSidebar';
 import { ChatThread, Msg } from '../chat/ChatThread';
 import { Composer } from '../chat/Composer';
@@ -327,6 +327,8 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
   }
 
   const title = temporary ? t('Temporary chat') : chat?.title ?? t('New chat');
+  const canGoTemporary = !temporary && messages.length === 0;
+  const closeMenu = useCallback(() => setMenuAnchor(null), []);
 
   return (
     <div className={'chatpage' + (sideOpen ? ' side-open' : '')}>
@@ -355,55 +357,71 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
       <div className="chat-main">
         <header className="chat-head">
           <button className="ghost icon chat-nav-btn" onClick={onOpenNav} aria-label={t('Menu')} title={t('Menu')}>
-            <Icon name="menu" size={17} />
+            <Icon name="menu" size={18} />
           </button>
           {!sideOpen && (
-            <button className="ghost icon" onClick={() => setSideOpen(true)} aria-label={t('Show chats')}>
-              <Icon name="sidebar" size={17} />
+            <button className="ghost icon" onClick={() => setSideOpen(true)} aria-label={t('Show chats')} title={t('Show chats')}>
+              <Icon name="sidebar" size={18} />
             </button>
           )}
           <h1 className="chat-title" title={title}>
             {temporary && <Icon name="ghost" size={15} />}{title}
           </h1>
           <div className="chat-head-right">
-            {/* Asking *about* the conversation only makes sense once there is one. */}
+            {/* Asking *about* the conversation only makes sense once there is one. On a phone both
+                of these live in the ⋯ sheet instead: five icons in a title bar is a toolbar. */}
             {messages.length > 0 && (
-              <button className={'ghost icon' + (asking ? ' on' : '')} onClick={() => setAsking((v) => !v)}
+              <button className={'ghost icon chat-desk-only' + (asking ? ' on' : '')} onClick={() => setAsking((v) => !v)}
                 aria-label={t('Ask about this chat')} title={t('Ask about this chat')} aria-pressed={asking}>
-                <Icon name="ask" size={17} />
+                <Icon name="ask" size={18} />
               </button>
             )}
             {/* Starting a temporary chat is only an option while nothing has been said yet —
                 afterwards it would silently throw the conversation away. */}
-            {!temporary && messages.length === 0 && (
-              <button className="ghost icon" onClick={toggleTemporary}
+            {canGoTemporary && (
+              <button className="ghost icon chat-desk-only" onClick={toggleTemporary}
                 aria-label={t('Temporary chat')} title={t('Temporary chat, not saved')}>
-                <Icon name="ghost" size={17} />
+                <Icon name="ghost" size={18} />
               </button>
             )}
             <button className="ghost icon" onClick={newChat} aria-label={t('New chat')} title={t('New chat')}>
-              <Icon name="plus" size={17} />
+              <Icon name="new-chat" size={18} />
             </button>
-            <button className="ghost icon" aria-label={t('Chat actions')} aria-haspopup="menu"
+            <button className={'ghost icon' + (menuAnchor ? ' on' : '')} aria-label={t('Chat actions')} title={t('Chat actions')}
+              aria-haspopup="menu" aria-expanded={!!menuAnchor}
               onClick={(e) => {
                 const anchor = e.currentTarget;
                 setMenuAnchor((cur) => (cur ? null : anchor));
               }}>
-              <Icon name="dots" size={17} />
+              <Icon name="dots" size={18} />
             </button>
             {menuAnchor && (
-              <AnchoredMenu anchor={menuAnchor} onClose={() => setMenuAnchor(null)}>
-                <button disabled={activeId == null || temporary || compacting}
-                  onClick={() => { setMenuAnchor(null); continueInNewChat(); }}>
+              <AnchoredMenu anchor={menuAnchor} onClose={closeMenu} title={title}>
+                {messages.length > 0 && (
+                  <MenuItem icon="ask" className="chat-phone-only"
+                    onClick={() => { closeMenu(); setAsking(true); }}>
+                    {t('Ask about this chat')}
+                  </MenuItem>
+                )}
+                {canGoTemporary && (
+                  <MenuItem icon="ghost" className="chat-phone-only"
+                    onClick={() => { closeMenu(); toggleTemporary(); }}>
+                    {t('Temporary chat')}
+                  </MenuItem>
+                )}
+                {(messages.length > 0 || canGoTemporary) && <MenuSep className="chat-phone-only" />}
+                <MenuItem icon="continue" disabled={activeId == null || temporary || compacting}
+                  onClick={() => { closeMenu(); continueInNewChat(); }}>
                   {t('Continue in a new chat')}
-                </button>
-                <button disabled={activeId == null || temporary}
-                  onClick={() => { setMenuAnchor(null); if (activeId != null) copyChat(activeId); }}>
+                </MenuItem>
+                <MenuItem icon="copy" disabled={activeId == null || temporary}
+                  onClick={() => { closeMenu(); if (activeId != null) copyChat(activeId); }}>
                   {t('Duplicate chat')}
-                </button>
-                <button onClick={() => { setMenuAnchor(null); setModal('memory'); }}>{t('Memory')}</button>
-                <button onClick={() => { setMenuAnchor(null); setModal('import'); }}>{t('Import chat')}</button>
-                <button onClick={() => { setMenuAnchor(null); setModal('settings'); }}>{t('Chat settings')}</button>
+                </MenuItem>
+                <MenuSep />
+                <MenuItem icon="memory" onClick={() => { closeMenu(); setModal('memory'); }}>{t('Memory')}</MenuItem>
+                <MenuItem icon="import" onClick={() => { closeMenu(); setModal('import'); }}>{t('Import chat')}</MenuItem>
+                <MenuItem icon="settings" onClick={() => { closeMenu(); setModal('settings'); }}>{t('Chat settings')}</MenuItem>
               </AnchoredMenu>
             )}
           </div>

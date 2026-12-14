@@ -72,6 +72,7 @@ export function Composer({
           value={value}
           rows={1}
           placeholder={disabled ? t('Chat is unavailable') : t('Message Claude…')}
+          enterKeyHint="send"
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
           onPaste={(e) => {
@@ -89,29 +90,29 @@ export function Composer({
 
         <div className="composer-bar">
           <div className="left">
-            <button className="ghost icon" onClick={() => fileInput.current?.click()} disabled={busy || disabled}
+            <button className={'chip icon-chip' + (busy ? ' busy' : '')} onClick={() => fileInput.current?.click()} disabled={busy || disabled}
               title={t('Attach an image, PDF or text file')} aria-label={t('Attach a file')}>
-              <Icon name={busy ? 'dots' : 'clip'} size={17} />
+              <Icon name={busy ? 'dots' : 'clip'} size={16} />
             </button>
             <button className={'chip' + (webSearch ? ' on' : '')} onClick={() => onWebSearch(!webSearch)}
-              title={t('Search the web')} aria-pressed={webSearch}>
-              <Icon name="globe" size={14} /><span>{t('Search')}</span>
+              title={t('Search the web')} aria-label={t('Search the web')} aria-pressed={webSearch}>
+              <Icon name="globe" size={15} /><span>{t('Search')}</span>
             </button>
             <button className={'chip' + (thinking ? ' on' : '')} onClick={() => onThinking(!thinking)}
-              title={t('Extended thinking: slower, better on hard problems')} aria-pressed={thinking}>
-              <Icon name="brain" size={14} /><span>{t('Think')}</span>
+              title={t('Extended thinking: slower, better on hard problems')} aria-label={t('Think')} aria-pressed={thinking}>
+              <Icon name="brain" size={15} /><span>{t('Think')}</span>
             </button>
           </div>
           <div className="right">
             {hint && <span className="hint composer-hint">{hint}</span>}
             <ModelPicker models={models} value={model} onChange={onModel} disabled={disabled} />
             {streaming ? (
-              <button className="stop" onClick={onStop} aria-label={t('Stop generating')}>
-                <Icon name="stop" size={15} /><span>{t('Stop')}</span>
+              <button className="stop" onClick={onStop} aria-label={t('Stop generating')} title={t('Stop generating')}>
+                <Icon name="stop" size={16} />
               </button>
             ) : (
-              <button className="send" onClick={onSend} disabled={!canSend} aria-label={t('Send')}>
-                <Icon name="send" size={16} />
+              <button className="send" onClick={onSend} disabled={!canSend} aria-label={t('Send')} title={t('Send')}>
+                <Icon name="send" size={18} />
               </button>
             )}
           </div>

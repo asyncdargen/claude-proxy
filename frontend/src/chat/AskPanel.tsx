@@ -59,8 +59,8 @@ export function AskPanel({ history, model, onClose, onAdd }: {
   return (
     <div className="askpanel">
       <div className="askpanel-head">
-        <span className="t"><Icon name="ask" size={15} />{t('Ask about this chat')}</span>
-        <button className="x" onClick={onClose} aria-label={t('Close')}>×</button>
+        <span className="t"><Icon name="ask" size={16} />{t('Ask about this chat')}</span>
+        <button className="x" onClick={onClose} aria-label={t('Close')} title={t('Close')}><Icon name="close" size={16} /></button>
       </div>
 
       <div className="askpanel-body">
@@ -78,7 +78,7 @@ export function AskPanel({ history, model, onClose, onAdd }: {
 
       <div className="askpanel-foot">
         <textarea
-          ref={ref} value={question} rows={1} placeholder={t('e.g. what did we settle on?')}
+          ref={ref} value={question} rows={1} placeholder={t('e.g. what did we settle on?')} enterKeyHint="send"
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); }

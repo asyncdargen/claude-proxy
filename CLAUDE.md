@@ -431,6 +431,17 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   compacting a conversation is a full model call over its transcript, and the browser then gets an
   HTML 504 where it expected JSON. `/continue` answers as a stream with keep-alives for the same
   reason.
+- **Chat model picker + effort** (`chat/ModelPicker.tsx`): leads with the newest Opus, Fable,
+  Sonnet and Haiku (`splitModels`, parsed from the ids), the rest behind "More models"; a bottom
+  sheet portalled to `<body>` on phones. Effort (`''`/low…max) is a per-device preference in
+  localStorage that `streamChat` sends as `effort`; `ChatPrompt.effortFor` turns it into
+  `output_config.effort` only for models that take it (none on Haiku, `xhigh` → `high` on 4.6,
+  Opus 4.5 capped at `high`). Changing it mid-conversation invalidates the cached prefix.
+- **Installable app (PWA):** `public/manifest.webmanifest` (start_url `/chat`) + `public/sw.js`,
+  registered in `main.tsx` for production builds only. The worker caches the static shell alone —
+  `/api`, `/gateway`, `/routing`, `/v1`, `/healthz` always go to the network; navigations are
+  network-first with the cached `index.html` as the offline fallback. nginx serves `sw.js` and the
+  manifest with `Cache-Control: no-cache`, or installed clients would stay pinned to an old worker.
 - **Chat prompt caching** (`ChatPrompt.cacheMarks`): every request marks the last system block
   (tools + system are byte-identical across a conversation's turns) and a **rolling pair** of
   messages — the newest turn, plus one two turns back so an expired write still leaves an older

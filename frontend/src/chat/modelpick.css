@@ -1,0 +1,59 @@
+/* Model picker menu: the top four, the rest behind "More models", effort at the bottom.
+   Loaded with the chat chunk, after styles.css, so these win over the older picker rules. */
+.modelpick-btn .eff {
+  font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent-ink);
+}
+.modelpick-scrim { display: none; }
+.modelpick-menu {
+  width: 300px; max-height: min(70dvh, 560px); overflow-y: auto; padding: 6px; gap: 2px;
+  overscroll-behavior: contain;
+}
+.modelpick-head {
+  display: flex; align-items: baseline; gap: 8px; padding: 6px 10px 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint);
+}
+.modelpick-head .hint { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11px; }
+.modelpick-item { padding: 9px 34px 9px 10px; }
+.modelpick-item .tick { top: 50%; transform: translateY(-50%); right: 10px; display: inline-flex; }
+.modelpick-more {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 2px; padding: 8px 10px;
+  background: none; border: none; border-top: 1px solid var(--border); border-radius: 0;
+  color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.modelpick-more:hover { color: var(--text); background: none; filter: none; }
+.modelpick-more .cnt {
+  font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--panel-3); color: var(--muted);
+}
+.modelpick-more .chev { margin-left: auto; display: inline-flex; transition: transform .15s ease; }
+.modelpick-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.modelpick-rest { display: flex; flex-direction: column; gap: 2px; }
+.modelpick-effort { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 2px; }
+.effort-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 2px 4px 4px; }
+.effort-opt {
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+  border-radius: var(--radius-sm); padding: 7px 4px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.effort-opt:hover:not(:disabled) { border-color: var(--accent); filter: none; }
+.effort-opt.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.effort-opt:disabled { opacity: .45; cursor: default; }
+
+/* phones: a bottom sheet over a scrim (portalled to <body>), rows sized for a thumb */
+.modelpick-scrim { display: block; position: fixed; inset: 0; z-index: 190; background: rgba(20, 14, 6, .45); }
+@media (max-width: 640px) {
+  .modelpick-menu.sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 191; width: auto; max-height: 82dvh;
+    border-radius: 18px 18px 0 0; border-bottom: none; padding: 8px 10px calc(12px + env(safe-area-inset-bottom));
+    animation: sheet-up .18s ease-out;
+  }
+  .modelpick-menu.sheet::before {
+    content: ""; display: block; width: 38px; height: 4px; border-radius: 4px; background: var(--border-2);
+    margin: 2px auto 6px;
+  }
+  .modelpick-item { padding: 12px 40px 12px 12px; }
+  .modelpick-item .n { font-size: 15px; }
+  .modelpick-item .d { font-size: 12.5px; }
+  .modelpick-more { padding: 12px; font-size: 14px; }
+  .effort-opt { padding: 11px 4px; font-size: 14px; }
+}
+@keyframes sheet-up { from { transform: translateY(24px); } to { transform: none; } }

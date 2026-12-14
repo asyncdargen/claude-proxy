@@ -423,6 +423,20 @@ export interface ChatSettingsDto {
 /** One turn of a temporary chat, replayed to the server (nothing about it is stored). */
 export interface ChatTurn { role: 'user' | 'assistant'; content: string; attachmentIds?: number[]; }
 
+/** Chat effort: '' = the model's default. A device preference, like the theme. */
+export type ChatEffort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+const EFFORT_KEY = 'cp-chat-effort';
+export function getChatEffort(): ChatEffort {
+  try {
+    const v = localStorage.getItem(EFFORT_KEY);
+    if (v === 'low' || v === 'medium' || v === 'high' || v === 'xhigh' || v === 'max') return v;
+  } catch { /* ignore */ }
+  return '';
+}
+export function setChatEffort(e: ChatEffort) {
+  try { if (e) localStorage.setItem(EFFORT_KEY, e); else localStorage.removeItem(EFFORT_KEY); } catch { /* ignore */ }
+}
+
 export interface ChatStreamBody {
   chatId?: number | null;
   temporary?: boolean;
@@ -431,6 +445,8 @@ export interface ChatStreamBody {
   model?: string;
   webSearch?: boolean;
   thinking?: boolean;
+  /** low … max; omitted = the model's default (filled from the picker's stored choice) */
+  effort?: string;
   history?: ChatTurn[];
   fromMessageId?: number;
   /** viewer's IANA timezone — the server stamps each user turn with it for the model to read */
@@ -508,7 +524,7 @@ export function streamChat(
   onEvent: (e: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  return postSse('/api/chat/stream', { tz: localTz(), ...body }, (e) => onEvent(e as ChatStreamEvent), signal);
+  return postSse('/api/chat/stream', { tz: localTz(), effort: getChatEffort() || undefined, ...body }, (e) => onEvent(e as ChatStreamEvent), signal);
 }
 
 /**

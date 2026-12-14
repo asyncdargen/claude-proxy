@@ -182,7 +182,7 @@ class ChatEngine(
             finish(out, plan, "", null, plan.model, TurnUsage(), "There is nothing left to answer in this conversation.")
             return
         }
-        val body = ChatPrompt.body(plan.model, plan.system, plan.turns, req.webSearch, req.thinking, zone = plan.zone)
+        val body = ChatPrompt.body(plan.model, plan.system, plan.turns, req.webSearch, req.thinking, effort = req.effort, zone = plan.zone)
             .toString().toByteArray()
 
         val access = org.claudeproxy.access.Access.of(user.id)

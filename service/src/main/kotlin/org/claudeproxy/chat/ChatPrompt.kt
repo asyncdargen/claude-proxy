@@ -201,6 +201,31 @@ use the gaps between them when they matter ("yesterday", "a moment ago", a stale
         return major >= 5 || (major == 4 && minor >= 6 && family != "haiku")
     }
 
+    val EFFORTS = listOf("low", "medium", "high", "xhigh", "max")
+
+    /**
+     * The `output_config.effort` [requested] for [model], or null to leave it out. Effort exists
+     * on the 4.6+ adaptive-thinking models and Opus 4.5 (low/medium/high only); Haiku 4.5 rejects
+     * it. `xhigh` arrived with Opus 4.7 / the 5 generation, so the 4.6 models step down to `high`,
+     * and anything past their range clamps rather than turning into a 400.
+     */
+    internal fun effortFor(model: String, requested: String?): String? {
+        val e = requested?.lowercase()?.takeIf { it in EFFORTS } ?: return null
+        val m = Regex("""^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-|$)""").find(model.lowercase()) ?: return null
+        val family = m.groupValues[1]
+        val major = m.groupValues[2].toInt()
+        val minor = m.groupValues[3].toIntOrNull() ?: 0
+        if (family == "haiku") return null
+        val top = when {
+            family == "opus" && major == 4 && minor == 5 -> "high"
+            major >= 5 || (major == 4 && minor >= 6) -> "max"
+            else -> return null
+        }
+        val noXhigh = major == 4 && minor <= 6
+        val wanted = if (noXhigh && e == "xhigh") "high" else e
+        return if (EFFORTS.indexOf(wanted) > EFFORTS.indexOf(top)) top else wanted
+    }
+
     /**
      * The full Messages request body. [webSearch] adds Anthropic's server-side search tool (billed
      * per invocation and priced by `web_search_price`); [thinking] turns on extended thinking,
@@ -212,6 +237,7 @@ use the gaps between them when they matter ("yesterday", "a moment ago", a stale
         turns: List<Turn>,
         webSearch: Boolean = false,
         thinking: Boolean = false,
+        effort: String? = null,
         stream: Boolean = true,
         cache: Boolean = true,
         zone: java.time.ZoneId = java.time.ZoneOffset.UTC,
@@ -232,6 +258,7 @@ use the gaps between them when they matter ("yesterday", "a moment ago", a stale
                 put("budget_tokens", THINKING_BUDGET)
             }
         }
+        effortFor(model, effort)?.let { e -> putJsonObject("output_config") { put("effort", e) } }
         if (webSearch) putJsonArray("tools") {
             addJsonObject {
                 put("type", "web_search_20250305")

@@ -21,7 +21,7 @@ export function MemoryModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title={t('Memory')} onClose={onClose} width={620}
+    <Modal title={t('Memory')} onClose={onClose} width={620} className="chat-sheet"
       footer={<>
         {items.length > 0 && (
           <button className="danger" onClick={async () => {
@@ -95,7 +95,7 @@ export function ChatSettingsModal({ models, onClose, onSaved }: {
   }
 
   return (
-    <Modal title={t('Chat settings')} onClose={onClose} width={600}
+    <Modal title={t('Chat settings')} onClose={onClose} width={600} className="chat-sheet"
       footer={<>
         {saved && <span className="hint" style={{ marginRight: 'auto' }}>{t('Saved')} ✓</span>}
         <button disabled={!dirty} onClick={() => patch({ aboutYou: about, responseStyle: style })}>{t('Save')}</button>
@@ -172,7 +172,7 @@ export function ImportModal({ onClose, onImported }: {
   }
 
   return (
-    <Modal title={t('Import chat')} onClose={onClose} width={560}
+    <Modal title={t('Import chat')} onClose={onClose} width={560} className="chat-sheet"
       footer={<>
         <button className="ghost" onClick={onClose}>{t('Cancel')}</button>
         <button disabled={!url.trim() || busy} onClick={go}>{busy ? t('Importing…') : t('Import')}</button>

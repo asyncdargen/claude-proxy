@@ -128,6 +128,7 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
   const [copied, setCopied] = useState(false);
   const [showThinking, setShowThinking] = useState(false);
   const ref = useAutoGrow(draft, 320);
+  const thinkingLive = !!m.pending && !m.content;
 
   async function copy() {
     try { await navigator.clipboard.writeText(m.content); } catch { /* clipboard blocked */ }
@@ -157,18 +158,21 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
               <div className="user-text">{m.content}</div>
             </div>
             <div className="msg-actions">
-              <button className="act" onClick={copy} title={t('Copy')}>{copied ? '✓' : <Icon name="copy" size={14} />}</button>
+              <button className={'act' + (copied ? ' done' : '')} onClick={copy}
+                title={copied ? t('Copied') : t('Copy')} aria-label={copied ? t('Copied') : t('Copy')}>
+                <Icon name={copied ? 'check' : 'copy'} size={15} />
+              </button>
               {!streaming && (
-                <button className="act" title={t('Edit and resend')}
+                <button className="act" title={t('Edit and resend')} aria-label={t('Edit and resend')}
                   onClick={() => { setDraft(m.content); setEditing(true); }}>
-                  <Icon name="edit" size={14} />
+                  <Icon name="edit" size={15} />
                 </button>
               )}
               {/* Rewind hands the conversation back: everything from here on is dropped and this
                   message returns to the composer, unsent. */}
               {!streaming && (
-                <button className="act" title={t('Rewind to here')} onClick={() => onRewind(m)}>
-                  <Icon name="rewind" size={14} /><span className="lbl">{t('Rewind')}</span>
+                <button className="act" title={t('Rewind to here')} aria-label={t('Rewind to here')} onClick={() => onRewind(m)}>
+                  <Icon name="rewind" size={15} />
                 </button>
               )}
             </div>
@@ -183,10 +187,11 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
       <div className="avatar"><Icon name="sparkle" size={14} /></div>
       <div className="body">
         {m.thinking && (
-          <div className={'thinking' + (showThinking ? ' open' : '')}>
-            <button className="thinking-head" onClick={() => setShowThinking((v) => !v)}>
-              <Icon name="chevron-down" size={14} />
-              <span>{m.pending && !m.content ? t('Thinking…') : t('Thoughts')}</span>
+          <div className={'thinking' + (showThinking ? ' open' : '') + (thinkingLive ? ' live' : '')}>
+            <button className="thinking-head" onClick={() => setShowThinking((v) => !v)} aria-expanded={showThinking}>
+              <Icon name="brain" size={15} />
+              <span>{thinkingLive ? t('Thinking…') : t('Thoughts')}</span>
+              <span className="chev"><Icon name="chevron-down" size={14} /></span>
             </button>
             {showThinking && <div className="thinking-body">{m.thinking}</div>}
           </div>
@@ -199,9 +204,20 @@ function MessageRow({ m, streaming, onRetry, onEdit, onDelete, onRewind }: {
         {m.error && <div className="msg-error"><Icon name="warn" size={14} />{m.error}</div>}
         {!m.pending && (
           <div className="msg-actions">
-            <button className="act" onClick={copy}>{copied ? `✓ ${t('Copied')}` : <><Icon name="copy" size={14} />{t('Copy')}</>}</button>
-            {!streaming && <button className="act" onClick={() => onRetry(m)}><Icon name="retry" size={14} />{t('Retry')}</button>}
-            {!streaming && <button className="act" onClick={() => onDelete(m)} title={t('Delete from here')} aria-label={t('Delete from here')}><Icon name="trash" size={14} /></button>}
+            <button className={'act' + (copied ? ' done' : '')} onClick={copy}
+              title={copied ? t('Copied') : t('Copy')} aria-label={copied ? t('Copied') : t('Copy')}>
+              <Icon name={copied ? 'check' : 'copy'} size={15} />
+            </button>
+            {!streaming && (
+              <button className="act" onClick={() => onRetry(m)} title={t('Retry')} aria-label={t('Retry')}>
+                <Icon name="retry" size={15} />
+              </button>
+            )}
+            {!streaming && (
+              <button className="act" onClick={() => onDelete(m)} title={t('Delete from here')} aria-label={t('Delete from here')}>
+                <Icon name="trash" size={15} />
+              </button>
+            )}
             <span className="meta">
               {m.model}{m.cost ? ` · ${fmtUsd(m.cost)}` : ''}
             </span>
@@ -237,7 +253,11 @@ export function Attachments({ items, onRemove }: {
               <span className="s">{fmtSize(a.size)}</span>
             </a>
           )}
-          {onRemove && <button className="rm" onClick={() => onRemove(a)} aria-label={t('Remove {name}', { name: a.name })}>×</button>}
+          {onRemove && (
+            <button className="rm" onClick={() => onRemove(a)} aria-label={t('Remove {name}', { name: a.name })}>
+              <Icon name="close" size={12} />
+            </button>
+          )}
         </div>
       ))}
     </div>

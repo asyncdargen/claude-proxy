@@ -92,6 +92,8 @@ data class ChatStreamRequest(
     val model: String? = null,
     val webSearch: Boolean = false,
     val thinking: Boolean = false,
+    // low | medium | high | xhigh | max; null = the model's own default
+    val effort: String? = null,
     val history: List<ChatTurnDto> = emptyList(),
     val fromMessageId: Long? = null,
     // the viewer's IANA timezone, so the `[sent …]` markers read on their clock
