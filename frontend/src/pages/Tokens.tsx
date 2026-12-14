@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { api, fmtTokens, fmtUntilUtcMidnight, fmtUsd, ProxyTokenDto, UserDto } from '../api';
+import { api, fmtTokens, ProxyTokenDto, UserDto } from '../api';
 import { ConnectScripts, Copy, TotalLimitNote } from '../ui';
+import { ClaudeDesktopGuide } from './ClaudeDesktopGuide';
 import { TokenSettingsModal } from './tokenSettings';
-import { TokenUsageSection } from './tokenUsage';
+import { SpendToday, TokenUsageSection } from './tokenUsage';
 import { UsageEvent as LiveUsageEvent, useLiveRefetch } from '../live';
 
 export function Tokens() {
@@ -10,6 +11,7 @@ export function Tokens() {
   const [name, setName] = useState('');
   const [revealed, setRevealed] = useState<ProxyTokenDto | null>(null);
   const [editing, setEditing] = useState<ProxyTokenDto | null>(null);
+  const [desktop, setDesktop] = useState(false);
   // The datapath is fronted by nginx under /gateway (Claude Code appends /v1/...).
   const [base, setBase] = useState(window.location.origin + '/gateway');
   const [me, setMe] = useState<UserDto | null>(null);
@@ -58,51 +60,47 @@ export function Tokens() {
         </div>
       </div>
 
-      {me && (
-        <div className="panel narrow">
-          <h2 style={{ marginTop: 0 }}>Your usage today</h2>
-          <p className="hint" style={{ marginTop: -6 }}>{fmtTokens(me.todayInputTokens)} in / {fmtTokens(me.todayOutputTokens)} out</p>
-          {me.dailyCostLimit == null ? (
-            <p style={{ margin: 0 }}><b>{fmtUsd(me.todayCost)}</b> spent today <span className="hint">· no daily limit</span></p>
-          ) : (
-            <>
-              <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
-                <span><b>{fmtUsd(me.todayCost)}</b> / {fmtUsd(me.dailyCostLimit)} spent today</span>
-                {/* the limit runs on UTC days regardless of your clock — say when it lifts */}
-                <span className="hint">resets in {fmtUntilUtcMidnight()} · 00:00 UTC</span>
-              </div>
-              <div className="bar"><span style={{ width: `${Math.min(100, Math.round((me.todayCost / me.dailyCostLimit) * 100))}%` }} /></div>
-            </>
-          )}
-          <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
-        </div>
-      )}
-
-      {/* Create + connect in one card: the snippets below already carry the token you just made,
-          so there is nothing to swap in by hand. Before that they show a placeholder. */}
-      <div className="panel narrow">
-        <h2 style={{ marginTop: 0 }}>Connect Claude Code</h2>
-        <p className="hint" style={{ marginTop: -6 }}>
-          Create a token, then paste one of the snippets below — they're filled in with it automatically.
-        </p>
-        <div className="row">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. laptop)" onKeyDown={(e) => e.key === 'Enter' && create()} />
-          <button onClick={create}>Create token</button>
-        </div>
-        {err && <div className="err">{err}</div>}
-        {tok && (
-          <div className="tokenreveal">
-            <b>New token — copy it now, it won't be shown again</b>
-            <div className="copyfield" style={{ marginTop: 8 }}>
-              <span className="mono">{tok}</span>
-              <Copy text={tok} label="Copy token" />
-            </div>
+      <div className="tk-top">
+        <section className="panel tk-card" aria-label="New token">
+          <div className="tk-head"><h2>New token</h2></div>
+          <div className="row tk-create">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="token name (e.g. laptop)" onKeyDown={(e) => e.key === 'Enter' && create()} />
+            <button onClick={create}>Create token</button>
           </div>
+          {err && <div className="err">{err}</div>}
+          {tok && (
+            <div className="tokenreveal">
+              <b>New token — copy it now, it won't be shown again</b>
+              <div className="copyfield" style={{ marginTop: 8 }}>
+                <span className="mono">{tok}</span>
+                <Copy text={tok} label="Copy token" />
+              </div>
+            </div>
+          )}
+          <div className="tk-kv">
+            <span className="hint">Base URL</span>
+            <div className="copyfield"><span className="mono">{base}</span><Copy text={base} /></div>
+          </div>
+        </section>
+        {me && (
+          <section className="panel tk-card" aria-label="Your usage today">
+            <div className="tk-head">
+              <h2>Today</h2>
+              <span className="hint">{fmtTokens(me.todayInputTokens)} in / {fmtTokens(me.todayOutputTokens)} out</span>
+            </div>
+            <SpendToday spent={me.todayCost} limit={me.dailyCostLimit} none="no daily limit" />
+            <TotalLimitNote used={me.todayTotalCost} limit={me.dailyTotalCostLimit} />
+          </section>
         )}
-        <div style={{ marginTop: 14 }}>
-          <ConnectScripts base={base} token={tok ?? '<your-proxy-token>'} wrapper />
-        </div>
       </div>
+
+      {/* The snippets carry the token you just made, so there is nothing to swap in by hand;
+          before that they show a placeholder. */}
+      <section className="panel tk-card" aria-label="Connect">
+        <div className="tk-head"><h2>Connect Claude Code</h2></div>
+        <ConnectScripts base={base} token={tok ?? '<your-proxy-token>'} wrapper
+          extra={<button type="button" className="ghost sm" onClick={() => setDesktop(true)}>Claude Desktop…</button>} />
+      </section>
 
       <TokenUsageSection source="proxy" tokens={tokens} onDelete={del} onToggle={toggle}
         onEdit={setEditing} emptyHint="No tokens yet." />
@@ -111,6 +109,7 @@ export function Tokens() {
         <ProxyTokenModal token={tokens.find((t) => t.id === editing.id) ?? editing}
           onClose={() => setEditing(null)} onChanged={load} />
       )}
+      {desktop && <ClaudeDesktopGuide base={base} token={tok ?? null} onClose={() => setDesktop(false)} />}
     </div>
   );
 }
