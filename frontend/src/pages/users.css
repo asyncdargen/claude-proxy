@@ -8,7 +8,7 @@
 /* ---- users list: a grid, not a table, so narrow screens wrap instead of scrolling sideways ---- */
 .ulist { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden; }
 .ulist-head, .ulist-row {
-  display: grid; grid-template-columns: minmax(140px, 1.3fr) minmax(110px, 1.2fr) minmax(110px, 1fr) minmax(130px, 1fr) 48px;
+  display: grid; grid-template-columns: minmax(140px, 1.3fr) minmax(110px, 1.2fr) minmax(110px, 1fr) minmax(130px, 1fr) 84px;
   gap: 12px; align-items: center; padding: 10px 14px;
 }
 .ulist-head { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--panel-2); border-bottom: 1px solid var(--border); }
@@ -104,3 +104,7 @@
 .action-list button { flex-shrink: 0; }
 
 .danger-zone { margin-top: 14px; display: flex; justify-content: flex-end; }
+
+.ulist-row .col-on { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.viewas-eye { color: var(--muted); }
+.viewas-eye:hover { color: var(--accent-2); }

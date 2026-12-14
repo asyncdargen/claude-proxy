@@ -21,7 +21,7 @@ function group(chats: ChatDto[]): { label: string; items: ChatDto[] }[] {
 
 export function ChatSidebar({
   chats, activeId, temporary, query, onQuery, onSelect, onNew, onTemporary, onRename, onPin,
-  onArchive, onCopy, onDelete, onOpenMemory, onOpenSettings, onOpenImport, onClose, onOpenNav,
+  onArchive, onCopy, onDelete, onOpenMemory, onOpenSettings, onOpenImport, onClose,
 }: {
   chats: ChatDto[];
   activeId: number | null;
@@ -42,7 +42,6 @@ export function ChatSidebar({
   onClose: () => void;
   /** Phones only: the chat page hides the app topbar, so the way back to the rest of the admin
    *  lives here, above the conversation list. */
-  onOpenNav: () => void;
 }) {
   // The open menu keeps a handle on the button that opened it: the list scrolls, so the menu is
   // positioned against the live element rather than laid out inside the (clipping) list.
@@ -54,12 +53,6 @@ export function ChatSidebar({
 
   return (
     <aside className="chat-side">
-      <button className="leave-chat" onClick={onOpenNav}>
-        <Icon name="collapse" size={15} />
-        <span>claude-proxy</span>
-        <span className="hint">menu</span>
-      </button>
-
       <div className="chat-side-top">
         <button className="new-chat" onClick={onNew}>
           <Icon name="plus" size={16} /><span>New chat</span>

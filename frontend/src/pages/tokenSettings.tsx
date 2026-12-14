@@ -66,20 +66,20 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
   const steps: WizardStep[] = [
     {
       key: 'access', title: 'Access',
-      hint: 'Both switches are reversible — use them instead of deleting a token you may need again.',
       invalid: nameError,
       content: (
-        <div className="setting-list">
+        <div className="token-access">
           <label className="field">
             <span>Name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={128} placeholder="e.g. laptop"
               aria-invalid={!!nameError} />
-            <span className="hint">A label for you only — renaming doesn't change the token itself.</span>
           </label>
-          <SwitchRow title="Enabled" checked={enabled} onChange={setEnabled}
-            hint="Off = clients using this token get 401 immediately, without revoking it." />
-          <SwitchRow title="Service token" checked={service} onChange={setService}
-            hint="For a bot or pipeline, not your own work: window attribution shows its spend apart from yours." />
+          <div className="setting-list">
+            <SwitchRow title="Enabled" checked={enabled} onChange={setEnabled}
+              hint="Off: requests with this token get 401. The token is kept." />
+            <SwitchRow title="Service token" checked={service} onChange={setService}
+              hint="For bots and pipelines. Its spend is shown apart from yours." />
+          </div>
         </div>
       ),
     },

@@ -347,11 +347,13 @@ export function Chat({ onOpenNav }: { onOpenNav: () => void }) {
         onOpenSettings={() => setModal('settings')}
         onOpenImport={() => setModal('import')}
         onClose={() => setSideOpen(false)}
-        onOpenNav={onOpenNav}
       />
 
       <div className="chat-main">
         <header className="chat-head">
+          <button className="ghost icon chat-nav-btn" onClick={onOpenNav} aria-label="Menu" title="Menu">
+            <Icon name="menu" size={17} />
+          </button>
           {!sideOpen && (
             <button className="ghost icon" onClick={() => setSideOpen(true)} aria-label="Open conversations">
               <Icon name="sidebar" size={17} />

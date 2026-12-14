@@ -569,14 +569,6 @@ td.totalcell { cursor: default; }
 
 /* Way back to the rest of the admin. On a phone the app topbar is hidden on this route, so this
    is the only door out — hence its own row above the list rather than an icon among others. */
-.leave-chat {
-  display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); margin: 12px 12px 0;
-  background: transparent; border: 1px solid var(--border); color: var(--muted);
-  padding: 7px 10px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600;
-}
-.leave-chat:hover { background: var(--panel-3); color: var(--text); filter: none; }
-.leave-chat .hint { margin-left: auto; font-size: 11px; }
-
 .chat-side-top { display: flex; gap: 8px; padding: 12px 12px 8px; }
 .new-chat {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -921,16 +913,16 @@ td.totalcell { cursor: default; }
 .memrow .c { flex: 1; font-size: 13px; }
 .memrow.off .c { color: var(--faint); text-decoration: line-through; }
 
-/* The escape hatch only exists where the app topbar is hidden — i.e. on phones. */
-.leave-chat { display: none; }
+/* The main-menu button only exists where the app topbar is hidden — i.e. on phones. */
+.chat-nav-btn { display: none; }
 
 /* ============================ chat: responsive ============================ */
 @media (max-width: 900px) {
-  /* On this route the app topbar was pure overhead: a title that repeats the page and a theme
-     toggle nobody reaches for mid-conversation, eating a row of a screen that is mostly transcript.
-     The way back to the rest of the admin moved into the conversation list instead. */
+  /* On this route the app topbar was pure overhead: a title that repeats the page, eating a row of
+     a screen that is mostly transcript. Its menu button moves into the chat header, so the rest of
+     the app is one tap away rather than behind the conversation list. */
   .app.chat-route .topbar { display: none; }
-  .leave-chat { display: flex; }
+  .chat-nav-btn { display: inline-flex; }
   /* The rail becomes an overlay drawer — the transcript keeps the full width underneath. */
   .chat-side {
     position: absolute; inset: 0 auto 0 0; z-index: 70; width: min(86vw, 320px);
@@ -1428,3 +1420,10 @@ tr.sub-row > td { background: var(--panel-2); padding: 10px 14px 14px; border-to
 .prio-num { position: relative; }
 .prio-num > .active-dot { position: absolute; right: 100%; margin-right: 9px; top: 50%; margin-top: -4px; }
 .prio-tag .active-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
+
+/* language switch: under the theme one, same shape; the collapsed rail shows EN / RU */
+.segmented.lang .lang-short { display: none; font-weight: 600; font-size: 11px; }
+.app.collapsed .sidebar-foot .segmented.lang .lang-short { display: inline; }
+.sidebar-foot .segmented.lang { margin-top: -4px; }
+.login-prefs { position: fixed; top: 14px; right: 14px; }
+.token-access { display: flex; flex-direction: column; gap: 14px; }

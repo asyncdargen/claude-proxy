@@ -59,7 +59,7 @@ export function Users({ isAdmin, meId }: { isAdmin: boolean; meId?: number }) {
       </div>
 
       <h2>Users</h2>
-      {!users ? <SkeletonTable rows={4} cols={4} /> : <UserList users={users} groups={groups} onOpen={setEditing} onChange={load} />}
+      {!users ? <SkeletonTable rows={4} cols={4} /> : <UserList users={users} groups={groups} onOpen={setEditing} onChange={load} canViewAs={isAdmin} meId={meId} />}
 
       <h2>Roles</h2>
       {!users ? (
@@ -85,9 +85,18 @@ export interface EditorCtx { roles: RoleDto[]; groups: GroupDto[]; catalog: Perm
 
 /* ------------------------------------------------------------------ lists */
 
-export function UserList({ users, groups, onOpen, onChange }: {
+export function UserList({ users, groups, onOpen, onChange, canViewAs = false, meId }: {
   users: UserDto[]; groups: GroupDto[]; onOpen: (u: UserDto) => void; onChange: () => void;
+  /** Real admin: each row gets an eye that opens the panel as that user (read-only). */
+  canViewAs?: boolean; meId?: number;
 }) {
+  const [viewErr, setViewErr] = useState<string | null>(null);
+  async function viewAs(u: UserDto) {
+    setViewErr(null);
+    try { await api.startViewAs(u.id); window.location.assign('/'); } catch (e: any) { setViewErr(e.message); }
+  }
+  // the server refuses admins, yourself and disabled users; don't offer what would only fail
+  const viewable = (u: UserDto) => canViewAs && u.id !== meId && u.enabled && !u.permissions.includes('ADMIN');
   const groupName = (id: number) => groups.find((g) => g.id === id)?.name ?? `#${id}`;
   const sort = useSort(users, {
     user: (u) => u.username,
@@ -102,6 +111,7 @@ export function UserList({ users, groups, onOpen, onChange }: {
         <ListSearch value={list.q} onChange={list.setQ} placeholder="Search users, emails, roles…"
           count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "user" : "users"}`} />
       </div>
+      {viewErr && <div className="err" role="alert">{viewErr}</div>}
       {list.rows.length === 0 ? <p className="hint">No users match.</p> : (
         // a grid, so the table semantics are spelled out: that's what lets the headers carry aria-sort
         <div className="ulist" role="table" aria-label="Users">
@@ -135,6 +145,12 @@ export function UserList({ users, groups, onOpen, onChange }: {
                     : <BudgetCell used={u.todayCost} limit={u.dailyCostLimit} />}
                 </span>
                 <span className="col-on" role="cell" onClick={(e) => e.stopPropagation()}>
+                  {viewable(u) && (
+                    <button type="button" className="ghost icon viewas-eye" onClick={() => viewAs(u)}
+                      title={`View the panel as ${u.username} (read-only)`} aria-label={`View as ${u.username}`}>
+                      <Icon name="eye" size={16} />
+                    </button>
+                  )}
                   <Switch checked={u.enabled} onChange={async (v) => { await api.updateUser(u.id, { enabled: v }); onChange(); }} />
                 </span>
               </div>

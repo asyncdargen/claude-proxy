@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChartMode } from './Chart';
 import { fmtUsd } from './api';
+import { Lang, setLang, t, useLang } from './i18n';
 
 /* ---------------------------------------------------------------- icons
    Small inline SVG set (Lucide-style, currentColor). No icon dependency. */
@@ -50,6 +51,7 @@ const ICON_PATHS: Record<string, ReactNode> = {
   rewind: (<><path d="m11 7-6 5 6 5z" /><path d="m19 7-6 5 6 5z" /></>),
   ask: (<><circle cx="12" cy="12" r="9" /><path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.9c-.6.2-.9.8-.9 1.4v.4" /><path d="M12 17h.01" /></>),
   model: (<><path d="M12 3.2 14 8l4.8 2-4.8 2L12 16.8 10 12 5.2 10 10 8z" /><path d="M18.5 15.5 19 17l1.5.5L19 18l-.5 1.5L18 18l-1.5-.5L18 17z" /></>),
+  eye: (<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>),
   area: (<><path d="M3 16c3 0 3-6 6-6s4 4 6 4 3-5 6-5" /><path d="M3 20h18" /></>),
   lines: (<><path d="M3 17l5-6 4 3 5-8 4 4" /><path d="M3 12l5 3 4-5 5 4 4-2" /></>),
 };
@@ -160,9 +162,20 @@ export function ThemeToggle() {
   function set(m: ThemeMode) { setMode(m); try { localStorage.setItem(THEME_KEY, m); } catch { /* ignore */ } applyTheme(m); }
   return (
     <Segmented<ThemeMode> className="theme" value={mode} onChange={set} options={[
-      { value: 'auto', label: <><Icon name="auto" size={15} /><span>Auto</span></> },
-      { value: 'light', label: <><Icon name="sun" size={15} /><span>Light</span></> },
-      { value: 'dark', label: <><Icon name="moon" size={15} /><span>Dark</span></> },
+      { value: 'auto', label: <><Icon name="auto" size={15} /><span>{t('Auto')}</span></> },
+      { value: 'light', label: <><Icon name="sun" size={15} /><span>{t('Light')}</span></> },
+      { value: 'dark', label: <><Icon name="moon" size={15} /><span>{t('Dark')}</span></> },
+    ]} />
+  );
+}
+
+/** English / Русский, persisted like the theme; switching re-renders the whole app. */
+export function LangToggle() {
+  const lang = useLang();
+  return (
+    <Segmented<Lang> className="theme lang" value={lang} onChange={setLang} options={[
+      { value: 'en', label: <><span>English</span><b className="lang-short">EN</b></> },
+      { value: 'ru', label: <><span>Русский</span><b className="lang-short">RU</b></> },
     ]} />
   );
 }

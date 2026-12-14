@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, has, UserDto } from './api';
-import { Icon, IconButton, Modal, ThemeToggle } from './ui';
+import { Icon, IconButton, LangToggle, Modal, ThemeToggle } from './ui';
+import { useLang } from './i18n';
 import { SkeletonLine } from './Skeleton';
 import { Login } from './pages/Login';
 import { PageSkeleton } from './Skeleton';
 import { forgetSso, SESSION_EXPIRED_EVENT } from './ssoAuto';
 import { LiveIndicator } from './LiveIndicator';
-import { isRealAdmin, stopViewAs, ViewAsBanner, ViewAsModal } from './ViewAs';
+import { stopViewAs, ViewAsBanner } from './ViewAs';
 
 // Every section is its own chunk: the first paint (login, or the shell around one page) must not
 // wait for the chat's markdown renderer and highlighter or the chart-heavy admin pages. Login and
@@ -54,6 +55,7 @@ function firstAllowedPath(u: UserDto): string {
 }
 
 export function App() {
+  const lang = useLang();
   const [user, setUser] = useState<UserDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [autoSso, setAutoSso] = useState(false);
@@ -109,7 +111,8 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <Shell user={user} setUser={updateUser} />
+      {/* keyed by language: a switch re-renders every page with its strings */}
+      <Shell key={lang} user={user} setUser={updateUser} />
     </BrowserRouter>
   );
 }
@@ -122,7 +125,6 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [viewAsOpen, setViewAsOpen] = useState(false);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
@@ -183,13 +185,10 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
         <div className="spacer" />
         <div className="sidebar-foot">
           <ThemeToggle />
-          {user.impersonating ? (
+          <LangToggle />
+          {user.impersonating && (
             <button className="sm viewas-btn returning" onClick={() => stopViewAs()} title="Return to admin">
               <Icon name="users" size={15} /><span className="label">Return to admin</span>
-            </button>
-          ) : isRealAdmin(user) && (
-            <button className="ghost sm viewas-btn" onClick={() => setViewAsOpen(true)} title="View as user…">
-              <Icon name="users" size={15} /><span className="label">View as user…</span>
             </button>
           )}
           <div className="userbox">
@@ -237,7 +236,6 @@ function Shell({ user, setUser }: { user: UserDto; setUser: (u: UserDto | null) 
         </div>
       </div>
 
-      {viewAsOpen && <ViewAsModal onClose={() => setViewAsOpen(false)} />}
       {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSaved={setUser} onLogout={logout} />}
     </div>
   );

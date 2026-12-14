@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { claimAutoSso, forgetSso, navigation, rememberSso } from '../ssoAuto';
 import { api, OidcPublicConfig, UserDto } from '../api';
-import { Icon } from '../ui';
+import { Icon, LangToggle } from '../ui';
 
 // The callback only ever sends one of these fixed codes; anything else is shown generically.
 const SSO_ERRORS: Record<string, string> = {
@@ -69,6 +69,7 @@ export function Login({ onLogin, autoSso }: { onLogin: (u: UserDto) => void; aut
 
   return (
     <div className="login-wrap">
+      <div className="login-prefs"><LangToggle /></div>
       <form className="panel login-card" onSubmit={submit}>
         <div className="brand login-brand">
           <span className="dot" style={{ color: '#fdf3ea' }}><Icon name="sparkle" size={13} /></span>
