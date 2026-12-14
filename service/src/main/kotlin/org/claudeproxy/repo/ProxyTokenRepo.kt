@@ -98,6 +98,11 @@ object ProxyTokenRepo {
      * Turn a token on/off (own tokens only). Evicts the resolve cache so the switch takes effect
      * immediately rather than after the 60s TTL.
      */
+    /** Rename a token (own tokens only). The name is a label — the secret and its hash stay. */
+    fun rename(id: Int, userId: Int, name: String): Boolean = transaction {
+        ProxyTokens.update({ (ProxyTokens.id eq id) and (ProxyTokens.userId eq userId) }) { it[ProxyTokens.name] = name } > 0
+    }
+
     fun setEnabled(id: Int, userId: Int, enabled: Boolean): Boolean {
         val (updated, hash) = transaction {
             val h = ProxyTokens.selectAll()

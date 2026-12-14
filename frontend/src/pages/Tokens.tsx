@@ -130,7 +130,7 @@ function ProxyTokenModal({ token, onClose, onChanged }: {
 }) {
   return (
     <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
-      calls={{ setEnabled: api.setTokenEnabled, setService: api.setTokenService }}
+      calls={{ setEnabled: api.setTokenEnabled, setService: api.setTokenService, rename: api.renameToken }}
       extra={{
         title: 'Default model',
         hint: <>Replaces the model of every request made with this token, whatever the client picked.

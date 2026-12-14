@@ -76,6 +76,11 @@ object RoutingTokenRepo {
     }
 
     /** Turn a routing token on/off (own tokens only); evicts the resolve cache — see [ProxyTokenRepo.setEnabled]. */
+    /** Rename a token (own tokens only). The name is a label — the secret and its hash stay. */
+    fun rename(id: Int, userId: Int, name: String): Boolean = transaction {
+        RoutingTokens.update({ (RoutingTokens.id eq id) and (RoutingTokens.userId eq userId) }) { it[RoutingTokens.name] = name } > 0
+    }
+
     fun setEnabled(id: Int, userId: Int, enabled: Boolean): Boolean {
         val (updated, hash) = transaction {
             val h = RoutingTokens.selectAll()

@@ -188,7 +188,7 @@ function RoutingTokenModal({ token, onClose, onChanged }: {
 }) {
   return (
     <TokenSettingsModal token={token} onClose={onClose} onChanged={onChanged}
-      calls={{ setEnabled: api.setRoutingTokenEnabled, setService: api.setRoutingTokenService }}
+      calls={{ setEnabled: api.setRoutingTokenEnabled, setService: api.setRoutingTokenService, rename: api.renameRoutingToken }}
       extra={{
         title: 'Static system prompt',
         hint: 'Injected on every request of this token, ahead of any system prompt the API request carries. Empty = none.',

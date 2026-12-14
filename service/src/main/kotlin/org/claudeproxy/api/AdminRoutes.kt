@@ -598,6 +598,19 @@ private fun Route.proxyTokenRoutes() {
         val req = call.receive<CreateProxyTokenRequest>()
         call.respond(ProxyTokenRepo.create(user.id, req.name))
     }
+    // Rename a token (own tokens only); names are labels, 1–128 characters.
+    patch("/proxy-tokens/{id}/name") {
+        val user = call.requireUser()
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val name = call.receive<RenameTokenRequest>().name.trim()
+        if (name.isEmpty() || name.length > 128) {
+            return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("name must be 1–128 characters"))
+        }
+        val ok = ProxyTokenRepo.rename(id, user.id, name)
+        if (ok) call.respond(ProxyTokenRepo.listForUser(user.id))
+        else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+    }
     // Turn a token off/on without revoking it: a disabled token stops authenticating (401).
     patch("/proxy-tokens/{id}/enabled") {
         val user = call.requireUser()
@@ -659,6 +672,19 @@ private fun Route.routingTokenRoutes() {
             ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
         val req = call.receive<UpdateRoutingTokenRequest>()
         val ok = RoutingTokenRepo.updatePrompt(id, user.id, req.systemPrompt)
+        if (ok) call.respond(RoutingTokenRepo.listForUser(user.id))
+        else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
+    }
+    // Rename a token (own tokens only); names are labels, 1–128 characters.
+    patch("/routing-tokens/{id}/name") {
+        val user = call.requireUser()
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("bad id"))
+        val name = call.receive<RenameTokenRequest>().name.trim()
+        if (name.isEmpty() || name.length > 128) {
+            return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("name must be 1–128 characters"))
+        }
+        val ok = RoutingTokenRepo.rename(id, user.id, name)
         if (ok) call.respond(RoutingTokenRepo.listForUser(user.id))
         else call.respond(HttpStatusCode.NotFound, MessageResponse("not found"))
     }

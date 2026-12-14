@@ -1,6 +1,6 @@
 // The Edit dialog of a proxy (cxp_) or routing (cxr_) token. Both kinds share the access
 // switches; each adds one datapath-specific setting — the forced default model on a proxy token,
-// the static system prompt on a routing token. Laid out as a Wizard: access first, then that
+// the static system prompt on a routing token. Laid out as a Wizard: name and access first, then that
 // setting. Nothing is written until Save, and only what actually changed is sent.
 import { ReactNode, useState } from 'react';
 import { ProxyTokenDto } from '../api';
@@ -9,6 +9,7 @@ import { Modal, Switch, Wizard, WizardStep } from '../ui';
 export interface TokenSettingsApi {
   setEnabled: (id: number, v: boolean) => Promise<unknown>;
   setService: (id: number, v: boolean) => Promise<unknown>;
+  rename: (id: number, name: string) => Promise<unknown>;
 }
 
 function SwitchRow({ title, hint, checked, onChange }: {
@@ -42,6 +43,7 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const [name, setName] = useState(token.name ?? '');
   const [enabled, setEnabled] = useState(token.enabled);
   const [service, setService] = useState(!!token.service);
   const [value, setValue] = useState(extra.initial);
@@ -51,6 +53,7 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
   async function save() {
     setErr(null); setBusy(true);
     try {
+      if (name.trim() !== (token.name ?? '')) await calls.rename(token.id, name.trim());
       if (enabled !== token.enabled) await calls.setEnabled(token.id, enabled);
       if (service !== !!token.service) await calls.setService(token.id, service);
       if (value.trim() !== extra.initial.trim()) await extra.save(token.id, value.trim() || null);
@@ -59,12 +62,20 @@ export function TokenSettingsModal({ token, calls, extra, onClose, onChanged }: 
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
 
+  const nameError = name.trim() ? null : 'Give the token a name';
   const steps: WizardStep[] = [
     {
       key: 'access', title: 'Access',
       hint: 'Both switches are reversible — use them instead of deleting a token you may need again.',
+      invalid: nameError,
       content: (
         <div className="setting-list">
+          <label className="field">
+            <span>Name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={128} placeholder="e.g. laptop"
+              aria-invalid={!!nameError} />
+            <span className="hint">A label for you only — renaming doesn't change the token itself.</span>
+          </label>
           <SwitchRow title="Enabled" checked={enabled} onChange={setEnabled}
             hint="Off = clients using this token get 401 immediately, without revoking it." />
           <SwitchRow title="Service token" checked={service} onChange={setService}

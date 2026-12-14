@@ -710,6 +710,8 @@ export const api = {
     req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}/enabled`, { enabled }),
   setTokenService: (id: number, service: boolean) =>
     req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}/service`, { service }),
+  renameToken: (id: number, name: string) =>
+    req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}/name`, { name }),
   // Set (non-blank) or clear (null) the model forced onto every request of a proxy token.
   updateTokenModel: (id: number, defaultModel: string | null) =>
     req<ProxyTokenDto[]>('PATCH', `/api/proxy-tokens/${id}`, { defaultModel }),
@@ -723,6 +725,8 @@ export const api = {
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}/enabled`, { enabled }),
   setRoutingTokenService: (id: number, service: boolean) =>
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}/service`, { service }),
+  renameRoutingToken: (id: number, name: string) =>
+    req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}/name`, { name }),
   // Set (non-blank) or clear (null) a routing token's static system prompt.
   updateRoutingTokenPrompt: (id: number, systemPrompt: string | null) =>
     req<ProxyTokenDto[]>('PATCH', `/api/routing-tokens/${id}`, { systemPrompt }),

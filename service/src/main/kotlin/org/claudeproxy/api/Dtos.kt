@@ -165,6 +165,10 @@ data class UpdateRoutingTokenRequest(val systemPrompt: String? = null)
 @Serializable
 data class UpdateProxyTokenRequest(val defaultModel: String? = null)
 
+/** PATCH body for the `…/{id}/name` sub-resource of both token kinds. */
+@Serializable
+data class RenameTokenRequest(val name: String)
+
 /** PATCH body for the `…/{id}/service` sub-resource of both token kinds. */
 @Serializable
 data class UpdateTokenServiceRequest(val service: Boolean)
