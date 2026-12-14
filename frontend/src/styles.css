@@ -1313,3 +1313,13 @@ tbody tr.off td:not(.cell-actions) { opacity: .62; }
   border-radius: var(--radius-sm); background: var(--panel-2); min-width: 0; }
 .copyfield .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .copyfield .copybtn { position: static; flex: none; }
+
+/* ---- sortable column headers ---- */
+th.sortable { padding: 0; }
+th.sortable .th-sort { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; width: 100%;
+  padding: 11px 14px; cursor: pointer; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; }
+th.sortable .th-sort:hover { color: var(--text); }
+th.sortable .th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+th.sortable .th-arrow { font-size: 9px; opacity: .35; }
+th.sortable.sorted .th-arrow { opacity: 1; color: var(--accent-ink); }
+th.sortable:hover .th-arrow { opacity: .7; }

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChartMode } from './Chart';
 import { fmtUsd } from './api';
@@ -596,5 +596,54 @@ export function TotalLimitNote({ used, limit }: { used?: number; limit?: number 
     <p className="hint" style={{ margin: '8px 0 0' }} data-testid="total-limit">
       Total today (all sources) <b style={{ color: spent >= limit ? 'var(--bad)' : 'var(--text)' }}>{fmtUsd(spent)}</b> / {fmtUsd(limit)}
     </p>
+  );
+}
+
+/* ---------------------------------------------------------------- sortable tables
+   Click a column header to sort by it; click again to flip, a third time to go back to the
+   table's own order. Sort before paging (`usePaged(sort.rows, …)`) so page 1 is the real top. */
+export type SortValue = string | number | boolean | null | undefined;
+export type SortDir = 'asc' | 'desc';
+
+export function useSort<T>(rows: T[], columns: Record<string, (row: T) => SortValue>,
+  initial?: { key: string; dir: SortDir }) {
+  const [state, setState] = useState<{ key: string; dir: SortDir } | null>(initial ?? null);
+  const get = state ? columns[state.key] : undefined;
+  const sorted = useMemo(() => {
+    if (!state || !get) return rows;
+    const sign = state.dir === 'asc' ? 1 : -1;
+    // stable: equal keys keep the table's own order; empty values always sink to the bottom
+    return rows.map((r, i) => ({ r, i, v: get(r) })).sort((a, b) => {
+      const an = a.v == null || a.v === '', bn = b.v == null || b.v === '';
+      if (an || bn) return an === bn ? a.i - b.i : an ? 1 : -1;
+      const c = typeof a.v === 'string' && typeof b.v === 'string'
+        ? a.v.localeCompare(b.v, undefined, { numeric: true, sensitivity: 'base' })
+        : Number(a.v) - Number(b.v);
+      return c !== 0 ? c * sign : a.i - b.i;
+    }).map((x) => x.r);
+  }, [rows, state, get]);
+  const toggle = (key: string) => setState((s) => {
+    // numbers read best biggest-first; text A→Z
+    if (!s || s.key !== key) return { key, dir: 'desc' };
+    if (s.dir === 'desc') return { key, dir: 'asc' };
+    return initial && initial.key === key ? { key, dir: 'desc' } : null;
+  });
+  return { rows: sorted, key: state?.key ?? null, dir: state?.dir ?? null, toggle };
+}
+
+/** A header cell that sorts its table. `sort` is what [useSort] returned. */
+export function SortTh({ k, sort, children, className, title, style }: {
+  k: string; sort: { key: string | null; dir: SortDir | null; toggle: (k: string) => void };
+  children: ReactNode; className?: string; title?: string; style?: React.CSSProperties;
+}) {
+  const active = sort.key === k;
+  return (
+    <th className={'sortable' + (active ? ' sorted' : '') + (className ? ' ' + className : '')} style={style}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} title={title}>
+      <button type="button" className="th-sort" onClick={() => sort.toggle(k)}>
+        {children}
+        <span className="th-arrow" aria-hidden="true">{active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+      </button>
+    </th>
   );
 }
