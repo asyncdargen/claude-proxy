@@ -210,7 +210,7 @@ describe('keys to another claude-proxy', () => {
     expect(screen.getByText('/ $10.00', { exact: false })).toBeTruthy();
     expect(screen.queryByText(/today/)).toBeNull();
     expect(screen.queryByText('big-one')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /2 accounts/ }));
+    fireEvent.click(screen.getByRole('button', { name: /proxy/ }));
     expect(screen.getByText('big-one')).toBeTruthy();
     expect(screen.getByLabelText('next')).toBeTruthy();
     expect(screen.getByText('Ultra')).toBeTruthy();

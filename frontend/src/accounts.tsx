@@ -197,14 +197,9 @@ function MiniWin({ label, w, unlimited }: { label: string; w: WindowLimitDto | n
 }
 
 /** The other proxy's accounts this key can reach, in the order that side would try them. */
-function UpstreamAccounts({ q, now }: { q: UpstreamQuotaDto; now: number }) {
+function UpstreamAccounts({ q }: { q: UpstreamQuotaDto }) {
   return (
     <div className="upstream-subs">
-      <div className="upstream-subs-head">
-        <span className="badge muted">{q.source === 'routing' ? 'routing key' : 'proxy key'}</span>
-        <span className="hint">{q.availableAccounts} of {q.totalAccounts} free · read {fmtAgoShort(q.fetchedAt, now)} ago</span>
-        {q.error && <span className="warn-text" title={q.error}>{q.error}</span>}
-      </div>
       {q.accounts.length === 0
         ? <div className="hint">The key reaches no account there.</div>
         : (
@@ -241,10 +236,10 @@ function upstreamBadge(a: AccountDto) {
 
 /** Plan badge for subscriptions, request profile for API keys. */
 function planBadge(a: AccountDto) {
-  if (a.upstream) return <span className="badge muted" title="A key to another claude-proxy: its windows and USD cap are read from that proxy's usage endpoint">claude-proxy · {a.upstream.source === 'routing' ? 'routing' : 'gateway'}</span>;
-  if (a.type === 'API_KEY') return <span className="badge muted" title="API key / token — billed per token, no subscription windows">API · {MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE']}</span>;
+  if (a.upstream) return <span className="badge muted" title={`A ${a.upstream.source === 'routing' ? 'routing' : 'proxy'} key to another claude-proxy: its windows and USD limit are read from that proxy's usage endpoint`}>proxy</span>;
+  if (a.type === 'API_KEY') return <span className="badge muted" title={`API key / token (${MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE']}) — billed per token, no subscription windows`}>API</span>;
   const k = a.kind ?? 'NONE';
-  if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'oauth static' : 'oauth'}</span>;
+  if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'static' : 'oauth'}</span>;
   return <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span>;
 }
 
@@ -554,24 +549,24 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             <tr className={a.enabled ? undefined : 'off'}>
               <td className="num col-md prio hide-stack">{a.priority}</td>
               <td className="cell-main cell-wrap">
-                {/* The plan rides under the name rather than in its own column: one column less
+                {/* The plan rides next to the name rather than in its own column: one column less
                     is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
                   {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" aria-label="active" />}
                   <span className="prio-tag" title="Priority">#{a.priority}</span>
                   <span className="trunc acct-title" title={a.name}>{a.name}</span>
+                  {subs
+                    ? (
+                      // a key to another claude-proxy: its badge is what opens the accounts behind it
+                      <button type="button" className="badge muted sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
+                        title={`${subs.availableAccounts} of ${subs.totalAccounts} accounts behind this key are free — click to ${expanded ? 'hide' : 'show'} them`}>
+                        proxy <span className="sub-count">{subs.totalAccounts}</span><span className="chev" aria-hidden />
+                      </button>
+                    )
+                    : planBadge(a)}
                 </div>
                 <div className="acct-meta">
-                  {planBadge(a)}
                   {showGroup && a.groupId != null && <span className="grouptag only-lg">{groupName(a.groupId) ?? `#${a.groupId}`}</span>}
-                  {subs && (
-                    <button type="button" className="sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
-                      title="Accounts this key reaches on the other proxy">
-                      <span className="chev" aria-hidden />
-                      {subs.totalAccounts} accounts
-                      <span className="sub-free">{subs.availableAccounts} free</span>
-                    </button>
-                  )}
                   {a.proxy && <span className="badge muted mono trunc" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
                 </div>
               </td>
@@ -622,7 +617,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             </tr>
             {expanded && (
               <tr className="sub-row">
-                <td colSpan={cols}><UpstreamAccounts q={subs!} now={now} /></td>
+                <td colSpan={cols}><UpstreamAccounts q={subs!} /></td>
               </tr>
             )}
             </Fragment>
