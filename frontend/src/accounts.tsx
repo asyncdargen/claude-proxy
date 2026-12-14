@@ -235,11 +235,23 @@ function upstreamBadge(a: AccountDto) {
 }
 
 /** Plan badge for subscriptions, request profile for API keys. */
+/** "proxy · gateway" / "proxy · routing": which datapath of the other claude-proxy the key belongs to. */
+const proxyLabel = (a: AccountDto) => `proxy · ${a.upstream?.source === 'routing' ? 'routing' : 'gateway'}`;
+
+/**
+ * What kind of account a row is, in a word or two: a key to another claude-proxy, a key to
+ * Anthropic's own API, a key to some other API, or a subscription by its plan.
+ */
 function planBadge(a: AccountDto) {
-  if (a.upstream) return <span className="badge muted" title={`A ${a.upstream.source === 'routing' ? 'routing' : 'proxy'} key to another claude-proxy: its windows and USD limit are read from that proxy's usage endpoint`}>proxy</span>;
-  if (a.type === 'API_KEY') return <span className="badge muted" title={`API key / token (${MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE']}) — billed per token, no subscription windows`}>API</span>;
+  if (a.upstream) return <span className="badge muted" title="A key to another claude-proxy: its windows and USD limit are read from that proxy's usage endpoint">{proxyLabel(a)}</span>;
+  if (a.type === 'API_KEY') {
+    const mode = MODE_LABEL[a.apiKeyMode ?? 'CLAUDE_CODE'];
+    return a.baseUrl
+      ? <span className="badge muted" title={`API key for ${hostOf(a.baseUrl) ?? a.baseUrl} (${mode} profile) — billed per token, no subscription windows`}>API key</span>
+      : <span className="badge muted" title={`Anthropic API key (${mode} profile) — billed per token, no subscription windows`}>Claude API key</span>;
+  }
   const k = a.kind ?? 'NONE';
-  if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'static' : 'oauth'}</span>;
+  if (k === 'NONE') return <span className="badge muted" title={`${a.type.toLowerCase()} — plan not set`}>{a.type === 'OAUTH_STATIC' ? 'OAuth token' : 'Subscription'}</span>;
   return <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span>;
 }
 
@@ -547,20 +559,28 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
             return (
             <Fragment key={a.id}>
             <tr className={a.enabled ? undefined : 'off'}>
-              <td className="num col-md prio hide-stack">{a.priority}</td>
+              <td className="num col-md prio hide-stack">
+                {/* outside the number's box, so the priorities stay one aligned column */}
+                <span className="prio-num">
+                  {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" aria-label="active" />}
+                  {a.priority}
+                </span>
+              </td>
               <td className="cell-main cell-wrap">
                 {/* The plan rides next to the name rather than in its own column: one column less
                     is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
-                  {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" aria-label="active" />}
-                  <span className="prio-tag" title="Priority">#{a.priority}</span>
+                  {/* stacked layout only (the Prio column is hidden there) */}
+                  <span className="prio-tag" title="Priority">
+                    {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" />}#{a.priority}
+                  </span>
                   <span className="trunc acct-title" title={a.name}>{a.name}</span>
                   {subs
                     ? (
                       // a key to another claude-proxy: its badge is what opens the accounts behind it
                       <button type="button" className="badge muted sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
                         title={`${subs.availableAccounts} of ${subs.totalAccounts} accounts behind this key are free — click to ${expanded ? 'hide' : 'show'} them`}>
-                        proxy <span className="sub-count">{subs.totalAccounts}</span><span className="chev" aria-hidden />
+                        {proxyLabel(a)} <span className="sub-count">{subs.totalAccounts}</span><span className="chev" aria-hidden />
                       </button>
                     )
                     : planBadge(a)}

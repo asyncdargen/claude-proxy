@@ -1421,3 +1421,10 @@ tr.sub-row > td { background: var(--panel-2); padding: 10px 14px 14px; border-to
 .mini-reset { text-align: right; font-size: 10.5px; white-space: nowrap; }
 .mini-none { grid-column: 2 / -1; }
 .acct-meta:empty { display: none; }
+
+/* every kind badge beside a name has the same box, whatever its text */
+.acct-name .badge { box-sizing: border-box; height: 20px; min-width: 56px; padding: 0 9px; display: inline-flex;
+  align-items: center; justify-content: center; gap: 5px; font-size: 11px; line-height: 1; }
+.prio-num { position: relative; }
+.prio-num > .active-dot { position: absolute; right: 100%; margin-right: 9px; top: 50%; margin-top: -4px; }
+.prio-tag .active-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
