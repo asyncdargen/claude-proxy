@@ -18,7 +18,14 @@ import io.ktor.server.routing.get
 fun Route.installRoutes(publicBaseUrl: String) {
     get("/install.sh") { call.respondText(bashInstaller(gatewayBase(call, publicBaseUrl)), ContentType.Text.Plain) }
     get("/install.ps1") { call.respondText(psInstaller(gatewayBase(call, publicBaseUrl)), ContentType.Text.Plain) }
+    // Claude Desktop: same contract, writes Desktop's third-party inference profile instead
+    get("/install-desktop.sh") { call.respondText(resourceScript("desktop.sh", gatewayBase(call, publicBaseUrl)), ContentType.Text.Plain) }
+    get("/install-desktop.ps1") { call.respondText(resourceScript("desktop.ps1", gatewayBase(call, publicBaseUrl)), ContentType.Text.Plain) }
 }
+
+/** The desktop scripts live as plain resources — too much `$` for a Kotlin raw string. */
+private fun resourceScript(name: String, base: String): String =
+    object {}.javaClass.getResource("/install/$name")!!.readText().replace("__BASE__", base)
 
 private fun gatewayBase(call: ApplicationCall, publicBaseUrl: String): String {
     val root = publicBaseUrl.ifEmpty {

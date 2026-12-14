@@ -2,11 +2,11 @@
 // proxy's gateway, set up either by hand in the app or by one script that writes the config file.
 import { useState } from 'react';
 import {
-  DESKTOP_CONFIG_DIR, DESKTOP_CONFIG_DIR_FALLBACK_WINDOWS, desktopBaseUrl, desktopConfigJson, desktopScript,
+  DESKTOP_CONFIG_DIR, DESKTOP_CONFIG_DIR_FALLBACK_WINDOWS, desktopBaseUrl, desktopConfigJson, desktopQuick, desktopScript,
 } from '../claudeDesktop';
 import { CodeBlock, Copy, Modal, OsTabs, Segmented, useStoredOs } from '../ui';
 
-type Way = 'app' | 'script' | 'json';
+type Way = 'quick' | 'app' | 'script' | 'json';
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -37,7 +37,7 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
   onClose: () => void;
 }) {
   const [os, setOs] = useStoredOs();
-  const [way, setWay] = useState<Way>('app');
+  const [way, setWay] = useState<Way>('quick');
   const tok = token ?? '<your-proxy-token>';
   const url = desktopBaseUrl(base);
   const json = desktopConfigJson(base, tok);
@@ -49,6 +49,7 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
         <div className="connect-tabs">
           <OsTabs value={os} onChange={setOs} />
           <Segmented<Way> value={way} onChange={setWay} options={[
+            { value: 'quick', label: 'Quick install' },
             { value: 'app', label: 'In the app' },
             { value: 'script', label: 'Script' },
             { value: 'json', label: 'JSON' },
@@ -59,6 +60,19 @@ export function ClaudeDesktopGuide({ base, token, onClose }: {
         )}
         {os === 'linux' && (
           <p className="hint desk-note">Claude Desktop has no official Linux build; community builds may keep their config elsewhere.</p>
+        )}
+
+        {way === 'quick' && (
+          <>
+            <p className="hint desk-note">
+              Quit Claude Desktop, then paste into {os === 'windows' ? 'PowerShell' : 'a terminal'}. It downloads this
+              proxy's installer, which writes the profile named by <span className="mono">appliedId</span> under{' '}
+              <span className="mono">{DESKTOP_CONFIG_DIR[os]}</span>
+              {os !== 'windows' && <> (needs <span className="mono">python3</span>)</>} and keeps a timestamped backup.
+              No <span className="mono">_meta.json</span> yet? Do steps 1–2 of “In the app” once.
+            </p>
+            <CodeBlock text={desktopQuick(os, base, tok)} />
+          </>
         )}
 
         {way === 'app' && (

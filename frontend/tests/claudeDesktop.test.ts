@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DESKTOP_CONFIG_DIR, desktopBaseUrl, desktopConfig, desktopConfigJson, desktopDisplayName, desktopScript, psQuote, shQuote,
+  DESKTOP_CONFIG_DIR, desktopBaseUrl, desktopConfig, desktopConfigJson, desktopDisplayName, desktopQuick, desktopScript, psQuote, shQuote,
 } from '../src/claudeDesktop';
 
 const BASE = 'https://proxy.example.com/gateway';
@@ -61,5 +61,16 @@ describe('Claude Desktop config', () => {
     expect(psQuote('a’b')).toBe(`'a’’b'`);
     expect(desktopScript('mac', BASE, "x'y")).toContain(`"inferenceGatewayApiKey": "x'\\''y"`);
     expect(desktopScript('windows', BASE, "x'y")).toContain(`"inferenceGatewayApiKey": "x''y"`);
+  });
+});
+
+describe('Claude Desktop quick install', () => {
+  it('fetches the server installer from the origin with the token as an argument', () => {
+    expect(desktopQuick('mac', BASE, 'cxp_abc'))
+      .toBe('curl -fsSL https://proxy.example.com/api/install-desktop.sh | bash -s -- cxp_abc');
+    expect(desktopQuick('linux', BASE + '/v1/', 'cxp_abc'))
+      .toBe('curl -fsSL https://proxy.example.com/api/install-desktop.sh | bash -s -- cxp_abc');
+    expect(desktopQuick('windows', BASE, 'cxp_abc'))
+      .toBe('& ([scriptblock]::Create((irm https://proxy.example.com/api/install-desktop.ps1))) -Token cxp_abc');
   });
 });

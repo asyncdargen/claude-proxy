@@ -125,3 +125,14 @@ export function desktopScript(os: Os, base: string, token: string): string {
   if (os === 'mac') return unixScript('"$HOME/Library/Application Support/Claude-3p/configLibrary"', base, token);
   return unixScript('"${XDG_CONFIG_HOME:-$HOME/.config}/Claude-3p/configLibrary"', base, token);
 }
+
+/**
+ * The one-liner that fetches the server's own installer (`/api/install-desktop.{sh,ps1}`, same
+ * config as above) — like the alias installer. The token goes in as an argument, never in a URL.
+ */
+export function desktopQuick(os: Os, base: string, token: string): string {
+  const origin = base.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/gateway$/, '');
+  return os === 'windows'
+    ? `& ([scriptblock]::Create((irm ${origin}/api/install-desktop.ps1))) -Token ${token}`
+    : `curl -fsSL ${origin}/api/install-desktop.sh | bash -s -- ${token}`;
+}

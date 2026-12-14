@@ -97,6 +97,9 @@ describe('Proxy Tokens page', () => {
     const dialog = document.querySelector('.modal') as HTMLElement;
     expect(within(dialog).getByText('Connect Claude Desktop')).toBeTruthy();
     for (const os of ['Windows', 'macOS', 'Linux']) expect(within(dialog).getByRole('button', { name: os })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'macOS' }));
+    expect(dialog.textContent).toContain('curl -fsSL https://proxy.example.com/api/install-desktop.sh | bash -s -- <your-proxy-token>');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'In the app' }));
     expect(within(dialog).getByText('https://proxy.example.com/gateway')).toBeTruthy();
     expect(dialog.textContent).not.toContain('/gateway/v1');
 
