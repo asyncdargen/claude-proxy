@@ -54,6 +54,8 @@ data class AccountRuntime(
     val kind: AccountKind = AccountKind.NONE,
     val enabled: Boolean,
     val overThreshold: Boolean,
+    // may serve from paid usage credits once its subscription window is spent
+    val allowCredits: Boolean = false,
     val health: AccountHealth,
     // per-account device fingerprint (64-hex) substituted into the upstream request body
     val deviceId: String?,
@@ -106,6 +108,7 @@ data class AccountRuntime(
             groupId = groupId, ownerId = ownerId, sharedUntil = sharedUntil?.takeIf { it.isAfter(Instant.now()) }?.toString(), priority = priority,
             threshold = threshold, kind = kind.name, enabled = enabled,
             overThreshold = overThreshold,
+            allowCredits = allowCredits,
             health = health.name,
             fiveHour = if (isApiKey) null else limit.window(WindowKind.FIVE_HOUR)?.toDto(),
             weekly = if (isApiKey) null else limit.window(WindowKind.WEEKLY)?.toDto(),
@@ -225,6 +228,7 @@ object AccountRepo {
                 kind = AccountKind.fromString(row[Accounts.kind]) ?: AccountKind.NONE,
                 enabled = row[Accounts.enabled],
                 overThreshold = row[Accounts.overThreshold],
+                allowCredits = row[Accounts.allowCredits],
                 health = runCatching { AccountHealth.valueOf(row[Accounts.health]) }.getOrDefault(AccountHealth.OK),
                 deviceId = deviceId,
                 accountUuid = row[Accounts.accountUuid],
@@ -380,10 +384,11 @@ object AccountRepo {
         apiAuthStyle: ApiAuthStyle? = null,
         ownerId: Int? = null,
         proxy: AccountProxyUpdate? = null,
+        allowCredits: Boolean? = null,
     ): AccountWriteResult = transaction {
         val bound = (Accounts.id eq id) and (Accounts.ownerId eq ownerId)
         val touches = clearGroup || listOf(name, groupId, priority, threshold, kind, enabled, apiKeyMode, baseUrl,
-            apiAuthStyle, overThreshold, deviceId, accountUuid, proxy).any { it != null }
+            apiAuthStyle, overThreshold, deviceId, accountUuid, proxy, allowCredits).any { it != null }
         if (!touches) return@transaction if (Accounts.select(Accounts.id).where { bound }.any()) {
             AccountWriteResult.UPDATED
         } else AccountWriteResult.NOT_FOUND
@@ -406,6 +411,7 @@ object AccountRepo {
             if (enabled != null) it[Accounts.enabled] = enabled
             if (apiKeyMode != null) it[Accounts.apiKeyMode] = apiKeyMode.name
             if (overThreshold != null) it[Accounts.overThreshold] = overThreshold
+            if (allowCredits != null) it[Accounts.allowCredits] = allowCredits
             if (deviceId != null) it[Accounts.deviceId] = deviceId
             // "" clears it (an operator undoing a wrong value); null leaves it alone
             if (accountUuid != null) it[Accounts.accountUuid] = accountUuid.trim().lowercase().ifBlank { null }

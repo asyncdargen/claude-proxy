@@ -46,7 +46,6 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
     try { onUserChange(await api.setAccountOrder(preferGlobal)); } catch (e: any) { setErr(e.message); }
   }
   async function toggle(a: AccountDto, v: boolean) { setStats(await api.updateMyAccount(a.id, { enabled: v })); }
-  async function del(a: AccountDto) { if (confirm(`Delete account "${a.name}"?`)) { await api.deleteMyAccount(a.id); setStats(await api.myAccounts()); } }
   async function refreshOne(a: AccountDto) { setStats(await api.refreshMyOne(a.id)); }
   const [shareErr, setShareErr] = useState<string | null>(null);
   async function share(a: AccountDto, until: string | null) {
@@ -84,7 +83,7 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
           <PoolCards stats={stats} scope="personal" shared={canUseGlobal ? globalStats : null} />
           <h2>Accounts by priority</h2>
           <AccountsTable accounts={stats.accounts} activeAccountId={stats.activeAccountId} groups={[]} showGroup={false} canManage
-            onEdit={setEditing} onToggle={toggle} onDelete={del} onRefreshOne={refreshOne} onShare={share} />
+            onEdit={setEditing} onToggle={toggle} onRefreshOne={refreshOne} onShare={share} />
         </>
       )}
 
@@ -94,7 +93,8 @@ export function MyAccounts({ user, onUserChange }: { user: UserDto; onUserChange
 
       {editing && (
         <AccountEditModal a={editing} groups={[]} scope="personal" update={api.updateMyAccount} accountApi={personalAccountApi}
-          onClose={() => setEditing(null)} onSaved={(s) => { setStats(s); setEditing(null); }} />
+          onClose={() => setEditing(null)} onSaved={(s) => { setStats(s); setEditing(null); }}
+          onDelete={async () => { await api.deleteMyAccount(editing.id); setStats(await api.myAccounts()); }} />
       )}
       {adding && (
         <AddAccountModal scope="personal" groups={[]} accountApi={personalAccountApi}

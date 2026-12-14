@@ -154,10 +154,18 @@ class AccountPool {
     ): List<AccountRuntime> {
         val sorted = tier.sortedWith(candidateOrder(strategy, now))
         // API keys have no windows and therefore no threshold: they are always "under".
-        val under = sorted.filter { it.isApiKey || it.usageForSelection() < it.threshold }
+        // An account not allowed onto paid credits leaves selection the moment it would need
+        // them: a spent window bills every further request at API rates.
+        val under = sorted.filter { it.isApiKey || (it.usageForSelection() < it.threshold && (it.allowCredits || !it.onCredits())) }
         val over = sorted.filter { !it.isApiKey && it.usageForSelection() >= it.threshold }
-        return under + over.filter { it.overThreshold } + over.filter { !it.overThreshold && it.hasHeadroom() }
+        return under + over.filter { it.overThreshold && (it.allowCredits || it.servesFree()) } +
+            over.filter { !it.overThreshold && it.hasHeadroom() && (it.allowCredits || !it.onCredits()) }
     }
+
+    private fun AccountRuntime.onCredits(): Boolean = limit.overage?.inUse == true
+
+    /** Room left without touching paid credits. */
+    private fun AccountRuntime.servesFree(): Boolean = hasHeadroom() && !onCredits()
 
     /** Upstream still reports room: no window rejected, none fully consumed. */
     private fun AccountRuntime.hasHeadroom(): Boolean = limit.windows.values.none {

@@ -40,7 +40,6 @@ export function Dashboard({ user }: { user: UserDto }) {
     return () => clearTimeout(t);
   }, [refreshingUntil]);
   async function toggle(a: AccountDto, v: boolean) { setStats(await api.updateAccount(a.id, { enabled: v })); }
-  async function del(a: AccountDto) { if (confirm(`Delete account "${a.name}"?`)) { await api.deleteAccount(a.id); setStats(await api.accounts()); } }
   async function refreshOne(a: AccountDto) { setStats(await api.refreshOne(a.id)); }
 
   return (
@@ -65,7 +64,7 @@ export function Dashboard({ user }: { user: UserDto }) {
         <>
           <h2>Shared accounts</h2>
           <AccountsTable accounts={stats.accounts} activeAccountId={stats.activeAccountId} groups={groups} showGroup canManage={canManage}
-            onEdit={setEditing} onToggle={toggle} onDelete={del} onRefreshOne={refreshOne} />
+            onEdit={setEditing} onToggle={toggle} onRefreshOne={refreshOne} />
         </>
       ))}
       {(has(user, 'USERS_MANAGE') || has(user, 'ADMIN')) && <UserAccountsSection activeAccountId={stats?.activeAccountId ?? null} />}
@@ -75,7 +74,8 @@ export function Dashboard({ user }: { user: UserDto }) {
       )}
       {canManage && editing && (
         <AccountEditModal a={editing} groups={groups} scope="global" update={api.updateAccount} accountApi={globalAccountApi}
-          onClose={() => setEditing(null)} onSaved={(s) => { setStats(s); setEditing(null); }} />
+          onClose={() => setEditing(null)} onSaved={(s) => { setStats(s); setEditing(null); }}
+          onDelete={async () => { await api.deleteAccount(editing.id); setStats(await api.accounts()); }} />
       )}
       {canManage && adding && (
         <AddAccountModal scope="global" groups={groups} accountApi={globalAccountApi}
@@ -125,14 +125,14 @@ function UserAccountsSection({ activeAccountId }: { activeAccountId: number | nu
           emptyText="No user has a personal account."
           onEdit={setEditing}
           onToggle={(a, v) => act(() => api.updateUserAccount(owner(a), a.id, { enabled: v }))}
-          onDelete={(a) => { if (confirm(`Delete ${a.ownerName ?? 'the user'}'s account "${a.name}"?`)) act(() => api.deleteUserAccount(owner(a), a.id)); }}
           onRefreshOne={(a) => act(() => api.refreshUserAccount(owner(a), a.id))}
           onShare={(a, until) => act(() => api.shareUserAccount(owner(a), a.id, until))} />
       )}
       {editing && (
         <AccountEditModal a={editing} groups={[]} scope="personal"
           update={(id, b) => api.updateUserAccount(owner(editing), id, b)}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }}
+          onDelete={async () => { await api.deleteUserAccount(owner(editing), editing.id); load(); }} />
       )}
     </>
   );

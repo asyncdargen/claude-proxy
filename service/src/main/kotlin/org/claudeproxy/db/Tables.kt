@@ -258,6 +258,8 @@ object Accounts : Table("accounts") {
     // opt-in fallback: when every account is over its threshold, only accounts with this flag
     // stay usable past their threshold; others drop out of selection until their window resets.
     val overThreshold = bool("over_threshold").default(false)
+    // paid usage credits: off = the pool never routes into an account serving from credits
+    val allowCredits = bool("allow_credits").default(false)
     val health = varchar("health", 32).default("OK")
     val rateLimitedUntil = timestamp("rate_limited_until").nullable()
     // distinct per-account device fingerprint (64-hex) substituted into the request body's

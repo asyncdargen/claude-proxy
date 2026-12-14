@@ -47,6 +47,7 @@ data class UpdateAccountRequest(
     val kind: String? = null,
     val enabled: Boolean? = null,
     val overThreshold: Boolean? = null,
+    val allowCredits: Boolean? = null,
     val deviceId: String? = null,
     // "" clears; null leaves it alone
     val accountUuid: String? = null,

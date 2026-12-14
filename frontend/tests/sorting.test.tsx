@@ -16,7 +16,7 @@ const acct = (over: Partial<AccountDto> = {}): AccountDto => ({
 
 const table = (accounts: AccountDto[]) => render(
   <AccountsTable accounts={accounts} groups={[]} showGroup={false} canManage={false}
-    onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+    onEdit={() => {}} onToggle={() => {}} onRefreshOne={() => {}} />);
 
 const names = () => Array.from(document.querySelectorAll('tbody .acct-title')).map((e) => e.textContent);
 const header = (name: RegExp) => screen.getByRole('columnheader', { name });

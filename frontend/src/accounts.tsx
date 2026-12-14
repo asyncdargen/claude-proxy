@@ -73,6 +73,13 @@ export function freshnessOf(iso: string | null | undefined, now: number = Date.n
   return 'stale';
 }
 
+/** The same age in as few characters as possible: "now", "4m", "2h", "3d". */
+export function fmtAgoShort(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return 'never';
+  const m = Math.floor(Math.max(0, now - new Date(iso).getTime()) / 60_000);
+  return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+}
+
 export function fmtAgo(iso: string | null | undefined, now: number = Date.now()): string {
   if (!iso) return 'never updated';
   const age = Math.max(0, now - new Date(iso).getTime());
@@ -106,9 +113,9 @@ function FreshnessNote({ a, now }: { a: AccountDto; now: number }) {
   const f = freshnessOf(at, now);
   const exact = at ? new Date(at).toLocaleString() : 'never';
   return (
-    <span className="freshness" title={`Limits ${FRESH_LABEL[f]}\nLast reading: ${exact}`}>
+    <span className="freshness" title={`Limits ${FRESH_LABEL[f]}, ${fmtAgo(at, now)}\nLast reading: ${exact}`}>
       <span className={`fresh-dot ${f}`} aria-label={f} />
-      <span className="hint">{fmtAgo(at, now)}</span>
+      <span className="hint">{fmtAgoShort(at, now)}</span>
     </span>
   );
 }
@@ -149,17 +156,18 @@ const relaysQuota = (a: AccountDto) => a.type === 'API_KEY' && !!a.upstream?.fet
 
 const SUB_PLAN: Record<string, AccountKind> = { pro: 'PRO', max: 'MAX', ultra: 'ULTRA' };
 
-/** The daily USD cap the other proxy puts on this key, next to the windows. */
+/** The daily USD cap the other proxy puts on this key. Nothing at all when the key has no cap. */
 function UsdCell({ d }: { d: UpstreamDailyDto }) {
-  const frac = d.limitUsd ? Math.min(1, d.usedUsd / d.limitUsd) : null;
+  if (d.limitUsd == null) return null;
+  const frac = d.limitUsd > 0 ? Math.min(1, d.usedUsd / d.limitUsd) : 1;
   const total = d.totalLimitUsd != null ? `\nAll sources: ${fmtUsd(d.totalUsedUsd ?? 0)} / ${fmtUsd(d.totalLimitUsd)}` : '';
   return (
-    <div className="win usd" title={`Spent today through this key on the other proxy (UTC day)${total}${d.exhausted ? '\nCap reached: only the key owner\'s personal accounts serve there' : ''}`}>
+    <div className="win usd" title={`Daily USD limit of this key on the other proxy (UTC day)${total}${d.exhausted ? '\nLimit reached: only the key owner\'s personal accounts serve there' : ''}`}>
       <div className="win-top">
-        <span>today <b>{fmtUsd(d.usedUsd)}</b>{d.limitUsd != null ? <> / {fmtUsd(d.limitUsd)}</> : ' · no cap'}</span>
-        {d.limitUsd != null && <span>reset <b>{fmtReset(d.resetAt)}</b></span>}
+        <span><b>{fmtUsd(d.usedUsd)}</b> / {fmtUsd(d.limitUsd)}</span>
+        <span>reset <b>{fmtReset(d.resetAt)}</b></span>
       </div>
-      {frac != null && <div className={d.exhausted ? 'bar full' : 'bar'}><span style={{ width: `${Math.round(frac * 100)}%` }} /></div>}
+      <div className={d.exhausted ? 'bar full' : 'bar'}><span style={{ width: `${Math.round(frac * 100)}%` }} /></div>
     </div>
   );
 }
@@ -168,42 +176,54 @@ function subPlanBadge(s: UpstreamSubAccountDto) {
   if (s.type === 'proxy') return <span className="badge muted" title="A key to yet another claude-proxy">proxy</span>;
   if (s.type === 'api_key') return <span className="badge muted">API key</span>;
   const k = s.plan ? SUB_PLAN[s.plan] : undefined;
-  return k ? <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span> : <span className="hint">—</span>;
+  return k ? <span className={`badge plan plan-${k.toLowerCase()}`} title={KIND_HINT[k]}>{KIND_LABEL[k]}</span> : null;
+}
+
+/** One window of a sub-account on a single line: label, bar, percent, time to reset. */
+function MiniWin({ label, w, unlimited }: { label: string; w: WindowLimitDto | null | undefined; unlimited?: boolean }) {
+  const f = w?.usageFraction;
+  return (
+    <div className={w?.stale ? 'mini-win stale' : 'mini-win'} title={w?.resetAt ? `${label} window resets in ${fmtReset(w.resetAt)}` : undefined}>
+      <span className="mini-label">{label}</span>
+      {unlimited
+        ? <span className="hint mini-none">no limit</span>
+        : <>
+            <div className="bar"><span style={{ width: `${Math.round((f ?? 0) * 100)}%` }} /></div>
+            <span className="mini-pct">{f != null ? fmtPct(f) : '—'}</span>
+            <span className="hint mini-reset">{w?.resetAt ? fmtReset(w.resetAt) : ''}</span>
+          </>}
+    </div>
+  );
 }
 
 /** The other proxy's accounts this key can reach, in the order that side would try them. */
 function UpstreamAccounts({ q, now }: { q: UpstreamQuotaDto; now: number }) {
   return (
     <div className="upstream-subs">
-      <div className="hint">
-        {q.source === 'routing' ? 'Routing key' : 'Proxy key'} · {q.availableAccounts} of {q.totalAccounts} available · read {fmtAgo(q.fetchedAt, now)}
-        {q.error && <> · <span className="warn-text">{q.error}</span></>}
+      <div className="upstream-subs-head">
+        <span className="badge muted">{q.source === 'routing' ? 'routing key' : 'proxy key'}</span>
+        <span className="hint">{q.availableAccounts} of {q.totalAccounts} free · read {fmtAgoShort(q.fetchedAt, now)} ago</span>
+        {q.error && <span className="warn-text" title={q.error}>{q.error}</span>}
       </div>
       {q.accounts.length === 0
         ? <div className="hint">The key reaches no account there.</div>
         : (
-          <table className="sub-table">
-            <thead><tr><th className="num">#</th><th>Account</th><th>5-hour</th><th>Weekly</th><th>State</th></tr></thead>
-            <tbody>
-              {q.accounts.map((s, i) => (
-                <tr key={i} className={s.available ? undefined : 'off'}>
-                  <td className="num">{i + 1}</td>
-                  <td>
-                    <div className="acct-name">
-                      <span className="trunc">{s.name ?? <span className="hint">account {i + 1}</span>}</span>
-                      {s.next && <span className="badge active" title="The account the other proxy would pick next">next</span>}
-                    </div>
-                    <div className="acct-meta">{subPlanBadge(s)}{s.scope === 'personal' && <span className="badge muted">personal</span>}</div>
-                  </td>
-                  <td>{s.plan === 'ultra' && !s.fiveHour
-                    ? <span className="badge muted" title="Ultra has no 5-hour window">no 5h limit</span>
-                    : <WindowCell w={s.fiveHour ?? null} isApi={false} />}</td>
-                  <td><WindowCell w={s.weekly ?? null} isApi={false} /></td>
-                  <td>{s.available ? <span className="badge ok">available</span> : <span className="badge muted">unavailable</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="sub-grid">
+            {q.accounts.map((s, i) => (
+              <div key={i} className={s.available ? 'sub-card' : 'sub-card off'}>
+                <div className="sub-card-head">
+                  {s.next && <span className="active-dot" title="The account the other proxy would pick next" aria-label="next" />}
+                  <span className="trunc sub-name" title={s.name ?? undefined}>{s.name ?? <span className="hint">account {i + 1}</span>}</span>
+                  {subPlanBadge(s)}
+                  {s.scope === 'personal' && <span className="badge muted">personal</span>}
+                  <span className="grow" />
+                  <span className={s.available ? 'sub-state ok' : 'sub-state'}>{s.available ? 'free' : 'busy'}</span>
+                </div>
+                <MiniWin label="5h" w={s.fiveHour} unlimited={s.plan === 'ultra' && !s.fiveHour} />
+                <MiniWin label="7d" w={s.weekly} />
+              </div>
+            ))}
+          </div>
         )}
     </div>
   );
@@ -213,7 +233,7 @@ function UpstreamAccounts({ q, now }: { q: UpstreamQuotaDto; now: number }) {
 function upstreamBadge(a: AccountDto) {
   const q = a.upstream;
   if (!q) return null;
-  if (q.daily?.exhausted) return <span className="badge bad" title="The other proxy's daily USD cap for this key is reached">$ cap reached</span>;
+  if (q.daily?.exhausted) return <span className="badge bad" title="The other proxy's daily USD limit for this key is reached">$ limit reached</span>;
   if (q.fetchedAt && q.totalAccounts > 0 && q.availableAccounts === 0) return <span className="badge warn" title="No account behind this key has room right now">pool busy</span>;
   if (q.error) return <span className="badge warn" title={q.error}>usage n/a</span>;
   return null;
@@ -265,7 +285,8 @@ const CREDIT_REASON: Record<string, string> = {
  */
 function creditsBadge(a: AccountDto) {
   const o = a.overage;
-  if (!o) return null;
+  // credits not allowed: the pool never routes into them, so there is nothing to report
+  if (!o || !a.allowCredits) return null;
   // Anthropic reports the credit allowance either as its own window (`overage-utilization`,
   // what live traffic carries) or as a monthly budget; prefer the more specific one.
   const monthly = o.monthlyUtilization ?? o.utilization;
@@ -275,7 +296,7 @@ function creditsBadge(a: AccountDto) {
   // Credits keep the upstream serving, but the pool still drops an account past its threshold
   // unless it opted into fallback — so say so, or the account looks unusable for no reason.
   const skipped = !a.overThreshold && (a.usageFraction ?? 0) >= a.threshold
-    ? '\n\nThe pool is skipping this account: it is over its threshold and not opted into fallback. Turn on "use past threshold" in Edit to keep routing to it (on credits).'
+    ? '\n\nThe pool is skipping this account: it is over its threshold and not opted into fallback. Turn on "Over-threshold fallback" in Edit to keep routing to it (on credits).'
     : '';
   if (o.inUse) {
     return (
@@ -457,7 +478,7 @@ function Chips<T extends string>({ label, value, options, onChange }: {
   );
 }
 
-export function AccountsTable({ accounts, activeAccountId = null, groups, showGroup, showOwner = false, canManage, onEdit, onToggle, onDelete, onRefreshOne, onShare, emptyText = 'No accounts yet.' }: {
+export function AccountsTable({ accounts, activeAccountId = null, groups, showGroup, showOwner = false, canManage, onEdit, onToggle, onRefreshOne, onShare, emptyText = 'No accounts yet.' }: {
   accounts: AccountDto[];
   activeAccountId?: number | null;
   groups: GroupDto[];
@@ -467,7 +488,6 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
   canManage: boolean;
   onEdit: (a: AccountDto) => void;
   onToggle: (a: AccountDto, v: boolean) => void;
-  onDelete: (a: AccountDto) => void;
   onRefreshOne: (a: AccountDto) => void;
   onShare?: (a: AccountDto, until: string | null) => void;
   emptyText?: string;
@@ -537,17 +557,19 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 {/* The plan rides under the name rather than in its own column: one column less
                     is what lets the table fit a laptop without scrolling sideways. */}
                 <div className="acct-name">
+                  {a.id === activeAccountId && <span className="active-dot" title="Active — the account the pool is using now" aria-label="active" />}
                   <span className="prio-tag" title="Priority">#{a.priority}</span>
                   <span className="trunc acct-title" title={a.name}>{a.name}</span>
-                  {a.id === activeAccountId && <span className="badge active">active</span>}
                 </div>
                 <div className="acct-meta">
                   {planBadge(a)}
                   {showGroup && a.groupId != null && <span className="grouptag only-lg">{groupName(a.groupId) ?? `#${a.groupId}`}</span>}
                   {subs && (
-                    <button type="button" className="sm ghost sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
+                    <button type="button" className="sub-toggle" aria-expanded={expanded} onClick={() => toggleOpen(a.id)}
                       title="Accounts this key reaches on the other proxy">
-                      {expanded ? '▾' : '▸'} {subs.availableAccounts}/{subs.totalAccounts} accounts
+                      <span className="chev" aria-hidden />
+                      {subs.totalAccounts} accounts
+                      <span className="sub-free">{subs.availableAccounts} free</span>
                     </button>
                   )}
                   {a.proxy && <span className="badge muted mono trunc" title={`Outbound ${a.proxy.type} proxy ${a.proxy.host}:${a.proxy.port}${a.proxy.username ? ` (user ${a.proxy.username})` : ''}`}>⇄ {a.proxy.type === 'SOCKS5' ? 'socks5' : 'http'} {a.proxy.host}</span>}
@@ -557,11 +579,12 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
               {showGroup && <td className={'col-lg' + (a.groupId ? '' : ' hide-stack')} data-label="Group">{a.groupId ? <span className="grouptag">{groupName(a.groupId) ?? `#${a.groupId}`}</span> : <span className="hint">—</span>}</td>}
               {a.type === 'API_KEY' && relaysQuota(a)
                 ? <>
-                    <td data-label="5-hour"><WindowCell w={a.upstream!.fiveHour ?? null} isApi={false} /></td>
-                    <td data-label="Weekly">
-                      <WindowCell w={a.upstream!.weekly ?? null} isApi={false} />
+                    <td data-label="5-hour">
+                      {/* the key's USD limit is its shortest horizon: it goes with the 5-hour window, or replaces it */}
+                      {(a.upstream!.fiveHour || a.upstream!.daily?.limitUsd == null) && <WindowCell w={a.upstream!.fiveHour ?? null} isApi={false} />}
                       {a.upstream!.daily && <UsdCell d={a.upstream!.daily} />}
                     </td>
+                    <td data-label="Weekly"><WindowCell w={a.upstream!.weekly ?? null} isApi={false} /></td>
                   </>
                 : a.type === 'API_KEY'
                 ? <td colSpan={2} className="cell-wrap cell-full" data-label="Upstream"><ApiUpstreamCell a={a} /></td>
@@ -569,7 +592,7 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                     <td data-label="5-hour">{a.fiveHourLimited === false
                       ? <span className="badge muted" title="This plan has no 5-hour window — Anthropic reports only the weekly limit (verified Ultra).">no 5h limit</span>
                       : <WindowCell w={a.fiveHour} isApi={false} />}</td>
-                    <td data-label="Weekly"><WindowCell w={a.weekly} isApi={false} overage={a.overage} /></td>
+                    <td data-label="Weekly"><WindowCell w={a.weekly} isApi={false} overage={a.allowCredits ? a.overage : null} /></td>
                   </>}
               <td className="num totalcell col-xl" data-label="Total tokens"
                 onMouseEnter={(e) => setHover({ a, x: e.clientX, y: e.clientY })}
@@ -581,8 +604,8 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                 <div className="badge-row">
                   {healthBadge(a)}{upstreamBadge(a)}{creditsBadge(a)}{graceBadge(a)}
                   {a.sharedUntil && new Date(a.sharedUntil) > new Date() && <span className="badge active" title={`Lent to the shared pool until ${new Date(a.sharedUntil).toLocaleString()}`}>shared · {fmtDate(a.sharedUntil)}</span>}
+                  <FreshnessNote a={a} now={now} />
                 </div>
-                <FreshnessNote a={a} now={now} />
               </td>
               {canManage && (
                 <td className="cell-actions">
@@ -593,7 +616,6 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
                     {canRefreshNow(a, now)
                       ? <button className="sm ghost refresh-btn" onClick={() => onRefreshOne(a)} title="Refresh limits" aria-label={`Refresh limits of ${a.name}`}>↻</button>
                       : <span className="refresh-slot" title="Limits were read less than a minute ago" />}
-                    <button className="sm danger" onClick={() => onDelete(a)}>Delete</button>
                   </div>
                 </td>
               )}
@@ -837,15 +859,18 @@ function Review({ rows }: { rows: [string, ReactNode][] }) {
    The same sections as the add wizard, laid out all at once by default: an edit is usually one
    field, and paging through steps to reach it would be busywork. */
 
-export function AccountEditModal({ a, groups, scope, update, accountApi, onClose, onSaved }: {
+export function AccountEditModal({ a, groups, scope, update, accountApi, onClose, onSaved, onDelete }: {
   a: AccountDto; groups: GroupDto[]; scope: Scope; update: AccountApi['update']; accountApi?: AccountApi;
   onClose: () => void; onSaved: (s: PoolStats) => void;
+  /** Deletes the account; the dialog asks first and closes after. */
+  onDelete?: () => Promise<unknown>;
 }) {
   const [name, setName] = useState(a.name);
   const [prio, setPrio] = useState(a.priority);
   const [thrPct, setThrPct] = useState(Math.round(a.threshold * 100));
   const [kind, setKind] = useState<AccountKind>(a.kind ?? 'NONE');
   const [overThreshold, setOverThreshold] = useState(a.overThreshold);
+  const [allowCredits, setAllowCredits] = useState(!!a.allowCredits);
   const [group, setGroup] = useState<number | null>(a.groupId);
   const [deviceId, setDeviceId] = useState(a.deviceId ?? '');
   const [accountUuid, setAccountUuid] = useState(a.accountUuid ?? '');
@@ -894,13 +919,18 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
         body.baseUrl = apiFields.baseUrl.trim(); // "" = back to api.anthropic.com
         body.apiAuthStyle = apiFields.authStyle;
       } else {
-        Object.assign(body, { threshold: thrPct / 100, kind, overThreshold });
+        Object.assign(body, { threshold: thrPct / 100, kind, overThreshold, allowCredits });
         // "" clears it; the next token refresh looks it up again from the profile when it can.
         if (accountUuid.trim() !== (a.accountUuid ?? '')) body.accountUuid = accountUuid.trim();
       }
       if (isGlobal) { body.groupId = group; body.clearGroup = group == null; }
       onSaved(await update(a.id, body));
     } catch (e: any) { setErr(e.message); setBusy(false); }
+  }
+  async function remove() {
+    if (!onDelete || !confirm(`Delete account "${a.name}"? Its usage history stays, the credentials are gone.`)) return;
+    setBusy(true); setErr(null);
+    try { await onDelete(); onClose(); } catch (e: any) { setErr(e.message); setBusy(false); }
   }
   // 64-hex, shaped like a genuine Claude Code device id.
   function regen() {
@@ -964,6 +994,10 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
                 <span>Over-threshold fallback<br /><small className="hint">Keep using this account past its threshold when every account is saturated. Off by default.</small></span>
                 <Switch checked={overThreshold} onChange={setOverThreshold} />
               </label>
+              <label className="field switch-field">
+                <span>Allow paid credits<br /><small className="hint">Once the subscription window is spent, keep routing here and pay API rates from usage credits. Off: the account leaves rotation until its window resets.</small></span>
+                <Switch checked={allowCredits} onChange={setAllowCredits} />
+              </label>
             </>
           )}
         </>
@@ -983,7 +1017,8 @@ export function AccountEditModal({ a, groups, scope, update, accountApi, onClose
 
   return (
     <Modal title={`Edit ${a.name}`} onClose={onClose} width={640}>
-      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} error={err} />
+      <Wizard steps={steps} finishLabel="Save" busy={busy} onFinish={save} onCancel={onClose} error={err}
+        footStart={onDelete && <button type="button" className="danger" disabled={busy} onClick={remove}>Delete</button>} />
     </Modal>
   );
 }

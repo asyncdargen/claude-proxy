@@ -231,10 +231,12 @@ Blank/unset is valid: the UI then falls back to the browser's current origin.
   surfaced on `AccountDto`): Anthropic's "extra usage" lets a saturated subscription keep serving
   and bills the overflow as money — `overage-status`, `-in-use`, `-period-monthly-utilization`,
   `-period-channel-utilization`, `-reset`, `-disabled-reason`, plus `7d_oi-utilization` (weekly
-  *including* credits) and the free `grace-{status,5h,7d}` family. Read-only: selection is
-  unchanged (an account on credits is already usable via the `over_threshold` flag), but the
-  Dashboard shows an "on credits NN%" badge and the weekly cell reveals the with-credits figure,
-  so a 100% weekly window is distinguishable from a dead account.
+  *including* credits) and the free `grace-{status,5h,7d}` family. Gated per account by
+  **`accounts.allow_credits`** (default off, Edit dialog → "Allow paid credits"): off, `tierOrder`
+  drops the account once it would need credits (`overage.inUse`, or a spent / REJECTED window even
+  under the `over_threshold` fallback) and the panel shows no credit badges for it. On, the
+  fallback may route into credits, the Dashboard shows an "on credits NN%" badge and the weekly
+  cell reveals the with-credits figure, so a 100% weekly window is distinguishable from a dead account.
 - **Cost model:** per-model USD pricing in `ModelPrices` — input / output / cache_read /
   **cache_write_5m** / **cache_write_1h** per 1M tokens, plus **`fast_multiplier`** (× on all
   token prices when a response was served with `speed: "fast"`) and **`web_search_price`** (USD

@@ -220,6 +220,8 @@ export interface AccountDto {
   kind: AccountKind;
   enabled: boolean;
   overThreshold: boolean;
+  // may serve from paid usage credits (off = never routed into credits, credit badges hidden)
+  allowCredits?: boolean;
   health: string;
   fiveHour: WindowLimitDto | null;
   weekly: WindowLimitDto | null;

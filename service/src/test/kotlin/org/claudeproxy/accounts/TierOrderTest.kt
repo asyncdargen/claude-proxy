@@ -82,4 +82,19 @@ class TierOrderTest {
         val c = acct(id = 3, priority = 15, usage = 0.95, overThreshold = true)
         assertEquals(listOf(3, 2), pool.tierOrder(listOf(b, c)).map { it.id })
     }
+
+    private fun spent(id: Int, allowCredits: Boolean, overThreshold: Boolean = true, inUse: Boolean = false) = acct(
+        id = id, priority = id, usage = if (inUse) 0.5 else 1.0, overThreshold = overThreshold,
+    ).let { it.copy(allowCredits = allowCredits, limit = it.limit.copy(overage = org.claudeproxy.model.OverageState("allowed", inUse = inUse))) }
+
+    @Test
+    fun `a spent window serves from credits only when the account may use them`() {
+        // over threshold and fully consumed: the fallback keeps it only with credits allowed
+        assertEquals(listOf(1), pool.tierOrder(listOf(spent(1, allowCredits = true), spent(2, allowCredits = false))).map { it.id })
+        // credits already in use while the reading still says room: same rule, under threshold too
+        assertEquals(listOf(3), pool.tierOrder(listOf(spent(3, allowCredits = true, inUse = true), spent(4, allowCredits = false, inUse = true))).map { it.id })
+        // a fallback that still has free room stays, credits or not
+        val free = acct(id = 5, priority = 5, usage = 0.95, overThreshold = true)
+        assertEquals(listOf(5), pool.tierOrder(listOf(free)).map { it.id })
+    }
 }

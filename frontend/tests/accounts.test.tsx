@@ -73,14 +73,16 @@ describe('limit freshness', () => {
     const old = acct({ id: 2, name: 'old', limitsUpdatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() });
     const key = acct({ id: 3, name: 'key', type: 'API_KEY', kind: 'NONE' });
     render(<AccountsTable accounts={[fresh, old, key]} groups={[]} showGroup={false} canManage
-      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+      onEdit={() => {}} onToggle={() => {}} onRefreshOne={() => {}} />);
     expect(screen.queryByRole('button', { name: 'Refresh limits of just-read' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refresh limits of old' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Refresh limits of key' })).toBeTruthy();
-    expect(screen.getByText('updated just now')).toBeTruthy();
-    expect(screen.getByText('updated 2h 0m ago')).toBeTruthy();
-    // API keys have no windows, so no freshness line at all
-    expect(screen.getAllByText(/^updated /)).toHaveLength(2);
+    // compact: the short age inline, the long one in the tooltip
+    expect(screen.getByText('now')).toBeTruthy();
+    expect(screen.getByText('2h')).toBeTruthy();
+    expect(screen.getByTitle(/updated 2h 0m ago/)).toBeTruthy();
+    // API keys have no windows, so no freshness mark at all
+    expect(document.querySelectorAll('.freshness')).toHaveLength(2);
   });
 });
 
@@ -99,7 +101,7 @@ describe('big account lists', () => {
   it('pages 50+ accounts and narrows them with the search box', () => {
     const many = Array.from({ length: 60 }, (_, i) => acct({ id: i + 1, name: `acct-${String(i + 1).padStart(2, '0')}`, priority: i }));
     render(<AccountsTable accounts={many} groups={[]} showGroup={false} canManage={false}
-      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+      onEdit={() => {}} onToggle={() => {}} onRefreshOne={() => {}} />);
     expect(screen.getByText('acct-07')).toBeTruthy();
     expect(screen.queryByText('acct-08')).toBeNull();
     expect(screen.getByText('1 / 9')).toBeTruthy();
@@ -198,29 +200,61 @@ describe('keys to another claude-proxy', () => {
       ],
     },
   });
+  const table = (accounts: AccountDto[]) => render(<AccountsTable accounts={accounts} groups={[]} showGroup={false} canManage={false}
+    onEdit={() => {}} onToggle={() => {}} onRefreshOne={() => {}} />);
 
-  it('shows the relayed windows and the USD cap in place of the upstream cell, and expands to sub-accounts', () => {
-    render(<AccountsTable accounts={[relay]} groups={[]} showGroup={false} canManage={false}
-      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
+  it('shows the relayed windows with the USD limit under the 5-hour one, and expands to sub-accounts', () => {
+    table([relay]);
     expect(screen.getByText('42%')).toBeTruthy();
     expect(screen.getByText('$2.50')).toBeTruthy();
-    expect(screen.getByText('$10.00', { exact: false })).toBeTruthy();
+    expect(screen.getByText('/ $10.00', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/today/)).toBeNull();
     expect(screen.queryByText('big-one')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /1\/2 accounts/ }));
+    fireEvent.click(screen.getByRole('button', { name: /2 accounts/ }));
     expect(screen.getByText('big-one')).toBeTruthy();
-    expect(screen.getByText('next')).toBeTruthy();
+    expect(screen.getByLabelText('next')).toBeTruthy();
     expect(screen.getByText('Ultra')).toBeTruthy();
-    expect(screen.getByText('no 5h limit')).toBeTruthy();
+    expect(screen.getByText('no limit')).toBeTruthy();
     expect(screen.getByText('account 2')).toBeTruthy();
   });
 
-  it('flags a reached USD cap and an unreadable endpoint', () => {
+  it('shows no dollars at all when the key has no USD limit', () => {
+    table([acct({ ...relay, upstream: { ...relay.upstream!, daily: { usedUsd: 2.5, limitUsd: null, exhausted: false, resetAt: reset } } })]);
+    expect(screen.queryByText('$2.50')).toBeNull();
+    expect(screen.getByText('42%')).toBeTruthy();
+  });
+
+  it('flags a reached USD limit and an unreadable endpoint', () => {
     const capped = acct({ ...relay, upstream: { ...relay.upstream!, daily: { usedUsd: 10, limitUsd: 10, exhausted: true, resetAt: reset } } });
     const broken = acct({ ...relay, id: 10, name: 'dead', upstream: { fetchedAt: null, checkedAt: new Date().toISOString(), error: 'upstream has no usage endpoint', availableAccounts: 0, totalAccounts: 0, accounts: [] } });
-    render(<AccountsTable accounts={[capped, broken]} groups={[]} showGroup={false} canManage={false}
-      onEdit={() => {}} onToggle={() => {}} onDelete={() => {}} onRefreshOne={() => {}} />);
-    expect(screen.getByText('$ cap reached')).toBeTruthy();
+    table([capped, broken]);
+    expect(screen.getByText('$ limit reached')).toBeTruthy();
     expect(screen.getByText('usage n/a')).toBeTruthy();
     expect(screen.getAllByText('upstream has no usage endpoint').length).toBeGreaterThan(0);
+  });
+});
+
+describe('credits and the active account', () => {
+  const onCredits = acct({ id: 3, name: 'spent', overage: { status: 'allowed', inUse: true, utilization: 0.2, monthlyUtilization: null, channelUtilization: null, resetAt: null, disabledReason: null, weeklyWithOverage: null } });
+  const noCredits = acct({ id: 4, name: 'plain', overage: { status: 'rejected', inUse: false, utilization: null, monthlyUtilization: null, channelUtilization: null, resetAt: null, disabledReason: 'free', weeklyWithOverage: null } });
+  const table = (accounts: AccountDto[], activeAccountId: number | null = null) => render(<AccountsTable accounts={accounts}
+    activeAccountId={activeAccountId} groups={[]} showGroup={false} canManage onEdit={() => {}} onToggle={() => {}} onRefreshOne={() => {}} />);
+
+  it('says nothing about credits unless the account may use them', () => {
+    table([onCredits, noCredits]);
+    expect(screen.queryByText(/on credits/)).toBeNull();
+    expect(screen.queryByText('no credits')).toBeNull();
+    cleanup();
+    table([{ ...onCredits, allowCredits: true }, { ...noCredits, allowCredits: true }]);
+    expect(screen.getByText(/on credits/)).toBeTruthy();
+    expect(screen.getByText('no credits')).toBeTruthy();
+  });
+
+  it('marks the active account with a dot and keeps Delete out of the row', () => {
+    table([onCredits, noCredits], 4);
+    const row = screen.getByText('plain').closest('tr')!;
+    expect(within(row).getByLabelText('active')).toBeTruthy();
+    expect(screen.queryByText('active')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 });

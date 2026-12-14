@@ -318,7 +318,7 @@ private fun Route.accountRoutes(pool: AccountPool, probe: LimitProbe) {
         }
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
         val updated = AccountRepo.updateConfig(id, req.name, req.groupId, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, req.clearGroup, req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, proxy = req.proxy?.toUpdate())
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, proxy = req.proxy?.toUpdate(), allowCredits = req.allowCredits)
         if (!call.accountWriteSucceeded(updated)) return@patch
         pool.reload()
         call.respond(buildPoolStats(pool))
@@ -439,7 +439,7 @@ private fun Route.myAccountRoutes(pool: AccountPool, probe: LimitProbe) {
         // personal accounts are never grouped
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
         val updated = AccountRepo.updateConfig(id, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = user.id, proxy = req.proxy?.toUpdate())
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = user.id, proxy = req.proxy?.toUpdate(), allowCredits = req.allowCredits)
         if (!call.accountWriteSucceeded(updated)) return@patch
         pool.reload()
         call.respond(buildOwnedStats(pool, user.id))
@@ -526,7 +526,7 @@ private fun Route.userAccountRoutes(pool: AccountPool, probe: LimitProbe) {
         }
         if (!validAccountUuid(req.accountUuid)) return@patch call.respond(HttpStatusCode.BadRequest, MessageResponse("account uuid must be a UUID"))
         val updated = AccountRepo.updateConfig(aid, req.name, null, req.priority, req.threshold, v.kind, req.enabled, req.deviceId, clearGroup = true, overThreshold = req.overThreshold,
-            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = uid, proxy = req.proxy?.toUpdate())
+            accountUuid = req.accountUuid, apiKeyMode = v.apiKeyMode, baseUrl = v.baseUrl, apiAuthStyle = v.apiAuthStyle, ownerId = uid, proxy = req.proxy?.toUpdate(), allowCredits = req.allowCredits)
         if (!call.accountWriteSucceeded(updated)) return@patch
         pool.reload()
         call.respond(buildOwnedStats(pool, uid))

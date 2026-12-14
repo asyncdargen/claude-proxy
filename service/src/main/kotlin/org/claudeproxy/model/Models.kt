@@ -305,6 +305,8 @@ data class AccountDto(
     val enabled: Boolean,
     // opt-in fallback: keep using this account past its threshold when all accounts are saturated
     val overThreshold: Boolean = false,
+    // may serve from paid usage credits (off = never routed into credits)
+    val allowCredits: Boolean = false,
     val health: String,
     // live limit state per window (nullable when never observed)
     val fiveHour: WindowLimitDto?,

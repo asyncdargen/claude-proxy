@@ -475,8 +475,10 @@ export interface WizardStep {
   skip?: boolean;
 }
 
-export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom', error }: {
+export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel, initialMode = 'steps', togglePlacement = 'bottom', error, footStart }: {
   steps: WizardStep[]; onFinish: () => void; finishLabel?: string; busy?: boolean; onCancel?: () => void;
+  /** Rendered first in the button row — a destructive action that belongs to the dialog, not to a step. */
+  footStart?: ReactNode;
   /** Shown right above the buttons, outside the scrolling part, so it is never scrolled away. */
   error?: ReactNode;
   initialMode?: 'steps' | 'all';
@@ -536,6 +538,7 @@ export function Wizard({ steps, onFinish, finishLabel = 'Finish', busy, onCancel
 
       {error && <div className="err wizard-err" role="alert">{error}</div>}
       <div className="wizard-foot">
+        {footStart}
         {onCancel && <button type="button" className="ghost" onClick={onCancel}>Cancel</button>}
         {togglePlacement === 'bottom' && toggle}
         <span className="grow" />

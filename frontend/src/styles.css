@@ -1386,11 +1386,38 @@ th.sortable.num .th-sort { justify-content: flex-end; }
 .win.usd { margin-top: 6px; }
 .bar.full > span { background: var(--bad); }
 .warn-text { color: var(--warn); }
-.sub-toggle { padding: 1px 6px; font-size: 11px; }
-tr.sub-row > td { background: var(--panel-2, rgba(127, 127, 127, .05)); padding: 8px 12px 12px; }
 .upstream-subs { display: flex; flex-direction: column; gap: 6px; }
-table.sub-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-table.sub-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 8px; }
-table.sub-table td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
-table.sub-table tr.off { opacity: .6; }
-table.sub-table .win { min-width: 110px; }
+
+/* the account the pool is using now (and the one a nested proxy would pick next) */
+.active-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+.badge-row .freshness { margin-top: 0; gap: 4px; }
+
+/* expand toggle for the accounts behind a key to another claude-proxy */
+.sub-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 6px; font-size: 11px; font-weight: 500;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; line-height: 18px; }
+.sub-toggle:hover { border-color: var(--accent-2); }
+.sub-toggle .chev { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform .15s ease; margin: 0 2px 0 1px; }
+.sub-toggle[aria-expanded="true"] .chev { transform: rotate(45deg); margin-top: -3px; }
+.sub-toggle .sub-free { color: var(--ok); font-weight: 600; }
+
+tr.sub-row > td { background: var(--panel-2); padding: 10px 14px 14px; border-top: none; }
+.upstream-subs { gap: 10px; }
+.upstream-subs-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+.sub-card { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--panel); min-width: 0; }
+.sub-card.off { opacity: .62; }
+.sub-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.sub-card-head .grow { flex: 1; }
+.sub-name { font-weight: 600; min-width: 0; }
+.sub-state { font-size: 11px; color: var(--muted); }
+.sub-state.ok { color: var(--ok); font-weight: 600; }
+.mini-win { display: grid; grid-template-columns: 22px 1fr 34px 56px; align-items: center; gap: 6px; font-size: 11px; }
+.mini-win.stale { opacity: .55; }
+.mini-win .bar { height: 5px; }
+.mini-label { color: var(--muted); font-weight: 500; }
+.mini-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.mini-reset { text-align: right; font-size: 10.5px; white-space: nowrap; }
+.mini-none { grid-column: 2 / -1; }
