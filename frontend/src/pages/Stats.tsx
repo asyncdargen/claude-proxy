@@ -5,10 +5,10 @@ import {
 } from '../api';
 import { LineChart, Series, SERIES_COLORS, StackedChart } from '../Chart';
 import {
-  CacheWriteCell, fmtEventTs, Legend, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
+  CacheWriteCell, EVENT_SORT, fmtEventTs, Legend, MODEL_SORT, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
   TOKEN_KINDS, W5H, WindowBurnCharts, WWK,
 } from './statsShared';
-import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '../ui';
+import { ListSearch, Pager, Segmented, Select, SortTh, useChartMode, usePaged, useSort } from '../ui';
 import { SkeletonChartRow, SkeletonControls, SkeletonTable } from '../Skeleton';
 import { useLiveRefetch } from '../live';
 
@@ -76,9 +76,15 @@ export function Stats({ user }: { user: UserDto }) {
   }, [accountKey]);
 
   const modelRows = models ? (modelPeriod === 'today' ? models.today : models.allTime) : [];
-  const modelList = usePaged(modelRows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
-  const summaryList = usePaged(summary, (s, q) => (s.accountName ?? `#${s.accountId}`).toLowerCase().includes(q));
-  const recentList = usePaged(recent ?? [], (e, q) =>
+  const modelSort = useSort(modelRows, MODEL_SORT);
+  const modelList = usePaged(modelSort.rows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
+  const summarySort = useSort(summary, {
+    account: (s) => s.accountName ?? `#${s.accountId}`, requests: (s) => s.requests,
+    input: (s) => s.inputTokens, output: (s) => s.outputTokens, cost: (s) => s.cost,
+  });
+  const summaryList = usePaged(summarySort.rows, (s, q) => (s.accountName ?? `#${s.accountId}`).toLowerCase().includes(q));
+  const recentSort = useSort(recent ?? [], EVENT_SORT);
+  const recentList = usePaged(recentSort.rows, (e, q) =>
     [e.model, e.accountName, String(e.httpStatus)].some((v) => !!v && v.toLowerCase().includes(q)));
 
   if (err && !daily) return <div className="main-inner"><div className="err">{err}</div></div>;
@@ -233,7 +239,8 @@ export function Stats({ user }: { user: UserDto }) {
           </div>
           <div className="tablewrap">
             <table className="rtable">
-              <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+              <thead><tr><SortTh k="model" sort={modelSort}>Model</SortTh><SortTh k="requests" sort={modelSort} className="num">Requests</SortTh>
+                <SortTh k="tokens" sort={modelSort} className="num">Tokens</SortTh><SortTh k="cost" sort={modelSort} className="num">Cost</SortTh></tr></thead>
               <tbody>
                 {modelList.rows.map((m, i) => (
                   <tr key={m.model ?? `none-${i}`}>
@@ -256,7 +263,9 @@ export function Stats({ user }: { user: UserDto }) {
           </div>
           <div className="tablewrap">
             <table className="rtable">
-              <thead><tr>{canAccounts && <th>Account</th>}<th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cost</th></tr></thead>
+              <thead><tr>{canAccounts && <SortTh k="account" sort={summarySort}>Account</SortTh>}<SortTh k="requests" sort={summarySort} className="num">Requests</SortTh>
+                <SortTh k="input" sort={summarySort} className="num">Input</SortTh><SortTh k="output" sort={summarySort} className="num">Output</SortTh>
+                <SortTh k="cost" sort={summarySort} className="num">Cost</SortTh></tr></thead>
               <tbody>
                 {summaryList.rows.map((s) => (
                   <tr key={s.accountId}>
@@ -286,7 +295,11 @@ export function Stats({ user }: { user: UserDto }) {
           </div>
           <div className="tablewrap">
             <table className="rtable">
-              <thead><tr><th>Time</th>{canAccounts && <th className="col-md">Account</th>}<th>Model</th><th className="num col-lg">In</th><th className="num col-lg">Out</th><th className="num col-xl">Cache R</th><th className="num col-xl">Cache W</th><th className="num">Cost</th><th>Status</th></tr></thead>
+              <thead><tr><SortTh k="time" sort={recentSort}>Time</SortTh>{canAccounts && <SortTh k="account" sort={recentSort} className="col-md">Account</SortTh>}
+                <SortTh k="model" sort={recentSort}>Model</SortTh><SortTh k="input" sort={recentSort} className="num col-lg">In</SortTh>
+                <SortTh k="output" sort={recentSort} className="num col-lg">Out</SortTh><SortTh k="cacheRead" sort={recentSort} className="num col-xl">Cache R</SortTh>
+                <SortTh k="cacheWrite" sort={recentSort} className="num col-xl">Cache W</SortTh><SortTh k="cost" sort={recentSort} className="num">Cost</SortTh>
+                <SortTh k="status" sort={recentSort}>Status</SortTh></tr></thead>
               <tbody>
                 {recentList.rows.map((e) => (
                   <tr key={e.id}>

@@ -631,19 +631,47 @@ export function useSort<T>(rows: T[], columns: Record<string, (row: T) => SortVa
   return { rows: sorted, key: state?.key ?? null, dir: state?.dir ?? null, toggle };
 }
 
-/** A header cell that sorts its table. `sort` is what [useSort] returned. */
-export function SortTh({ k, sort, children, className, title, style }: {
-  k: string; sort: { key: string | null; dir: SortDir | null; toggle: (k: string) => void };
-  children: ReactNode; className?: string; title?: string; style?: React.CSSProperties;
+type SortState = { key: string | null; dir: SortDir | null; toggle: (k: string) => void };
+
+/** The clickable label + arrow every sortable header is made of. */
+export function SortButton({ k, sort, children, pressed }: {
+  k: string; sort: SortState; children: ReactNode;
+  /** outside a header cell (a toolbar) there is no aria-sort to carry the state: say it here */
+  pressed?: boolean;
 }) {
   const active = sort.key === k;
   return (
-    <th className={'sortable' + (active ? ' sorted' : '') + (className ? ' ' + className : '')} style={style}
-      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} title={title}>
-      <button type="button" className="th-sort" onClick={() => sort.toggle(k)}>
-        {children}
-        <span className="th-arrow" aria-hidden="true">{active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
-      </button>
+    <button type="button" className={'th-sort' + (active ? ' sorted' : '')} onClick={() => sort.toggle(k)}
+      aria-pressed={pressed ? active : undefined}>
+      {children}
+      <span className="th-arrow" aria-hidden="true">{active ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
+    </button>
+  );
+}
+
+const ariaSort = (sort: SortState, k: string) =>
+  sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+
+/** A header cell that sorts its table. `sort` is what [useSort] returned. */
+export function SortTh({ k, sort, children, className, title, style }: {
+  k: string; sort: SortState; children: ReactNode; className?: string; title?: string; style?: React.CSSProperties;
+}) {
+  return (
+    <th className={'sortable' + (sort.key === k ? ' sorted' : '') + (className ? ' ' + className : '')} style={style}
+      aria-sort={ariaSort(sort, k)} title={title}>
+      <SortButton k={k} sort={sort}>{children}</SortButton>
     </th>
+  );
+}
+
+/** [SortTh] for a CSS-grid "table" (role="table" / "row"): the same button in a columnheader span. */
+export function SortCell({ k, sort, children, className }: {
+  k: string; sort: SortState; children: ReactNode; className?: string;
+}) {
+  return (
+    <span role="columnheader" aria-sort={ariaSort(sort, k)}
+      className={'sortable' + (sort.key === k ? ' sorted' : '') + (className ? ' ' + className : '')}>
+      <SortButton k={k} sort={sort}>{children}</SortButton>
+    </span>
   );
 }

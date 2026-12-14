@@ -2,8 +2,8 @@
 // builders, date math and the interactive legend chip row.
 import { ReactNode, useState } from 'react';
 import { ChartMode, Series, SERIES_COLORS, StackedChart } from '../Chart';
-import { fmtWindowPct, TokenKindSeries, UsageEvent, WindowDaily } from '../api';
-import { Icon, NumberInput, Segmented } from '../ui';
+import { fmtWindowPct, ModelUsage, TokenKindSeries, UsageEvent, WindowDaily } from '../api';
+import { Icon, NumberInput, Segmented, SortValue } from '../ui';
 import { LIVE_RANGES, LIVE_REFRESH_MS, LiveRange } from '../liveRange';
 
 export const W5H = '#5a7fb0';
@@ -15,6 +15,18 @@ export const TOKEN_KINDS: { key: keyof TokenKindSeries; label: string; color: st
   { key: 'cacheRead', label: 'Cache read', color: '#4f9d69' },
   { key: 'cacheWrite', label: 'Cache write', color: '#c08a2e' },
 ];
+
+/** Sort accessors for the "by model" tables (Statistics, user stats). */
+export const MODEL_SORT: Record<string, (m: ModelUsage) => SortValue> = {
+  model: (m) => m.model, requests: (m) => m.requests, tokens: (m) => m.cleanTokens, cost: (m) => m.cost,
+};
+
+/** Sort accessors for the "recent requests" tables. */
+export const EVENT_SORT: Record<string, (e: UsageEvent) => SortValue> = {
+  time: (e) => Date.parse(e.ts), source: (e) => e.source, account: (e) => e.accountName, model: (e) => e.model,
+  input: (e) => e.inputTokens, output: (e) => e.outputTokens, cacheRead: (e) => e.cacheReadTokens,
+  cacheWrite: (e) => e.cacheWriteTokens, cost: (e) => e.cost, status: (e) => e.httpStatus,
+};
 
 /** Today on the viewer's clock (not UTC) — every chart range is expressed in their local days. */
 export function todayLocal(): string {

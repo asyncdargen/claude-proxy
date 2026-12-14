@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, CatalogModel, CatalogStatus, ModelPrice, PriceSyncStatus } from '../api';
-import { fmtDate, ListSearch, Modal, NumberInput, Pager, Switch, usePaged, Wizard, WizardStep } from '../ui';
+import { fmtDate, ListSearch, Modal, NumberInput, Pager, SortTh, SortValue, Switch, usePaged, useSort, Wizard, WizardStep } from '../ui';
 import { SkeletonTable } from '../Skeleton';
 
 type Field = { key: keyof Omit<ModelPrice, 'pattern' | 'origin' | 'hasBase'>; label: string; hint: string; unit: string; step: number; col?: string };
@@ -24,6 +24,11 @@ const EXTRA_FIELDS: Field[] = [
 ];
 
 const ALL_FIELDS = [...TOKEN_FIELDS, ...EXTRA_FIELDS];
+
+const PRICE_SORT: Record<string, (p: ModelPrice) => SortValue> = {
+  pattern: (p) => p.pattern,
+  ...Object.fromEntries(ALL_FIELDS.map((f) => [f.key, (p: ModelPrice) => p[f.key] as number | null | undefined])),
+};
 
 const BLANK: Record<string, number> = {
   inputPrice: 0, outputPrice: 0, cacheReadPrice: 0, cacheWritePrice: 0,
@@ -61,7 +66,8 @@ export function ModelPricing() {
   const [err, setErr] = useState<string | null>(null);
   // null = closed; {} = a new rule; a row = editing that rule
   const [editing, setEditing] = useState<ModelPrice | 'new' | null>(null);
-  const list = usePaged(prices ?? [], (p, q) => p.pattern.includes(q) || (p.origin ?? 'override').includes(q));
+  const sort = useSort(prices ?? [], PRICE_SORT);
+  const list = usePaged(sort.rows, (p, q) => p.pattern.includes(q) || (p.origin ?? 'override').includes(q));
 
   async function load() {
     try {
@@ -132,12 +138,11 @@ export function ModelPricing() {
               <table className="rtable price-table">
                 <thead>
                   <tr>
-                    <th>Model</th>
+                    <SortTh k="pattern" sort={sort}>Model</SortTh>
                     {ALL_FIELDS.map((f) => (
-                      <th key={f.key} className={`num ${f.col ?? ''}`.trim()} title={`${f.hint} · ${f.unit}`}>
-                        {f.label}
-                        <div className="th-unit">{f.unit}</div>
-                      </th>
+                      <SortTh key={f.key} k={f.key} sort={sort} className={`num ${f.col ?? ''}`.trim()} title={`${f.hint} · ${f.unit}`}>
+                        <span className="th-label">{f.label}<span className="th-unit">{f.unit}</span></span>
+                      </SortTh>
                     ))}
                     <th><span className="sr-only">Actions</span></th>
                   </tr>
@@ -297,7 +302,10 @@ function ModelCatalogPanel({ onError }: { onError: (e: string) => void }) {
   }
 
   const models = cat?.models ?? null;
-  const list = usePaged(models ?? [], (m, q) =>
+  const sort = useSort(models ?? [], {
+    model: (m) => m.displayName, source: (m) => m.origin, pricedBy: (m) => m.pricePattern,
+  });
+  const list = usePaged(sort.rows, (m, q) =>
     m.id.toLowerCase().includes(q) || m.displayName.toLowerCase().includes(q));
   return (
     <div className="panel">
@@ -324,7 +332,8 @@ function ModelCatalogPanel({ onError }: { onError: (e: string) => void }) {
           <div className="tablewrap">
             <table className="rtable">
               <thead>
-                <tr><th>Model</th><th className="col-md">Source</th><th className="col-lg">Priced by</th><th>Offered</th><th><span className="sr-only">Actions</span></th></tr>
+                <tr><SortTh k="model" sort={sort}>Model</SortTh><SortTh k="source" sort={sort} className="col-md">Source</SortTh>
+                  <SortTh k="pricedBy" sort={sort} className="col-lg">Priced by</SortTh><th>Offered</th><th><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {list.rows.map((m) => (

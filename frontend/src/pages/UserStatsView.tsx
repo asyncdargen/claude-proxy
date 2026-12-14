@@ -9,10 +9,10 @@ import {
 import { bucketUnit, LIVE_REFRESH_MS, LiveRange, useLiveRefresh } from '../liveRange';
 import { LineChart, SERIES_COLORS, StackedChart } from '../Chart';
 import {
-  CacheWriteCell, fmtEventTs, Legend, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
+  CacheWriteCell, EVENT_SORT, fmtEventTs, Legend, MODEL_SORT, PremiumMarks, RangeControls, sumKinds, todayLocal, tokenSeries,
   TOKEN_KINDS, W5H, WindowBurnCharts, WWK,
 } from './statsShared';
-import { ListSearch, Pager, Segmented, Select, useChartMode, usePaged } from '../ui';
+import { ListSearch, Pager, Segmented, Select, SortTh, useChartMode, usePaged, useSort } from '../ui';
 import { liveLabels, TokenUsageChartsRow, usageItems } from './tokenUsage';
 import { ChartMode } from '../Chart';
 import { SkeletonChartRow, SkeletonControls, SkeletonStatsPage } from '../Skeleton';
@@ -142,8 +142,10 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
   }, [accountKey]);
 
   const modelRows = s ? (period === 'today' ? s.perModelToday : s.perModel) : [];
-  const modelList = usePaged(modelRows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
-  const recentList = usePaged(s?.recent ?? [], (e, q) =>
+  const modelSort = useSort(modelRows, MODEL_SORT);
+  const modelList = usePaged(modelSort.rows, (m, q) => (m.model ?? '').toLowerCase().includes(q));
+  const recentSort = useSort(s?.recent ?? [], EVENT_SORT);
+  const recentList = usePaged(recentSort.rows, (e, q) =>
     [e.model, e.accountName, e.source, String(e.httpStatus)].some((v) => !!v && v.toLowerCase().includes(q)));
 
   if (err) return <div className="err">{err}</div>;
@@ -353,7 +355,8 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+          <thead><tr><SortTh k="model" sort={modelSort}>Model</SortTh><SortTh k="requests" sort={modelSort} className="num">Requests</SortTh>
+            <SortTh k="tokens" sort={modelSort} className="num">Tokens</SortTh><SortTh k="cost" sort={modelSort} className="num">Cost</SortTh></tr></thead>
           <tbody>
             {modelList.rows.map((m, i) => (
               <tr key={m.model ?? `none-${i}`}>
@@ -376,7 +379,11 @@ export function UserStatsView({ userId, canReset, onResetDone }: {
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><th>Time</th><th className="col-md">Source</th><th className="col-lg">Account</th><th>Model</th><th className="num col-lg">In</th><th className="num col-lg">Out</th><th className="num col-xl">Cache R</th><th className="num col-xl">Cache W</th><th className="num">Cost</th><th>Status</th></tr></thead>
+          <thead><tr><SortTh k="time" sort={recentSort}>Time</SortTh><SortTh k="source" sort={recentSort} className="col-md">Source</SortTh>
+            <SortTh k="account" sort={recentSort} className="col-lg">Account</SortTh><SortTh k="model" sort={recentSort}>Model</SortTh>
+            <SortTh k="input" sort={recentSort} className="num col-lg">In</SortTh><SortTh k="output" sort={recentSort} className="num col-lg">Out</SortTh>
+            <SortTh k="cacheRead" sort={recentSort} className="num col-xl">Cache R</SortTh><SortTh k="cacheWrite" sort={recentSort} className="num col-xl">Cache W</SortTh>
+            <SortTh k="cost" sort={recentSort} className="num">Cost</SortTh><SortTh k="status" sort={recentSort}>Status</SortTh></tr></thead>
           <tbody>
             {recentList.rows.map((e) => (
               <tr key={e.id}>
@@ -412,7 +419,10 @@ function McpBlock({ userId, days, endDate, mode }: {
   userId: number | null; days: number; endDate: string; mode: ChartMode;
 }) {
   const [data, setData] = useState<McpUsage | null>(null);
-  const toolList = usePaged(data?.tools ?? [], (t, q) => t.name.toLowerCase().includes(q));
+  const toolSort = useSort(data?.tools ?? [], {
+    server: (t) => splitMcpName(t.name)[0] || 'mcp', tool: (t) => splitMcpName(t.name)[1], calls: (t) => t.totalCalls, share: (t) => t.totalCalls,
+  });
+  const toolList = usePaged(toolSort.rows, (t, q) => t.name.toLowerCase().includes(q));
   const loadRef = useRef<() => void>(() => {});
   useEffect(() => {
     let gone = false;
@@ -475,7 +485,9 @@ function McpBlock({ userId, days, endDate, mode }: {
       )}
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><th>Server</th><th>Tool</th><th className="num">Calls</th><th className="col-md" style={{ width: '30%' }}>Share</th></tr></thead>
+          <thead><tr><SortTh k="server" sort={toolSort}>Server</SortTh><SortTh k="tool" sort={toolSort}>Tool</SortTh>
+            <SortTh k="calls" sort={toolSort} className="num">Calls</SortTh>
+            <SortTh k="share" sort={toolSort} className="col-md" style={{ width: '30%' }}>Share</SortTh></tr></thead>
           <tbody>
             {toolList.rows.map((t) => {
               const i = data.tools.indexOf(t);
@@ -533,7 +545,10 @@ function PerTokenBlock({ userId, source, title, days, endDate, mode, live }: {
   useLiveRefresh(live != null, LIVE_REFRESH_MS, load);
 
   const items = useMemo(() => usageItems(data), [data]);
-  const list = usePaged(items, (it, q) => it.label.toLowerCase().includes(q));
+  const sort = useSort(items, {
+    token: (it) => it.label, requests: (it) => it.s.totalRequests, tokens: (it) => it.s.totalTokens, cost: (it) => it.s.totalCost,
+  });
+  const list = usePaged(sort.rows, (it, q) => it.label.toLowerCase().includes(q));
   if (!data || items.length === 0) return null;
 
   return (
@@ -544,7 +559,8 @@ function PerTokenBlock({ userId, source, title, days, endDate, mode, live }: {
       </div>
       <div className="tablewrap">
         <table className="rtable">
-          <thead><tr><th>Token</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+          <thead><tr><SortTh k="token" sort={sort}>Token</SortTh><SortTh k="requests" sort={sort} className="num">Requests</SortTh>
+            <SortTh k="tokens" sort={sort} className="num">Tokens</SortTh><SortTh k="cost" sort={sort} className="num">Cost</SortTh></tr></thead>
           <tbody>
             {list.rows.map((it) => (
               <tr key={it.key}>

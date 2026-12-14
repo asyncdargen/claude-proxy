@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AccountDto, api, fmtTokens, fmtUsd, GroupDto, PermissionInfo, PoolStats, RoleDto, RoleLimits, UserDto } from '../api';
 import { AccountEditModal, ShareControl } from '../accounts';
-import { Check, Icon, ListSearch, Modal, NumberInput, Pager, Switch, usePaged, Wizard, WizardStep } from '../ui';
+import { Check, Icon, ListSearch, Modal, NumberInput, Pager, SortButton, SortCell, SortTh, Switch, usePaged, useSort, Wizard, WizardStep } from '../ui';
 import { SkeletonLine, SkeletonTable } from '../Skeleton';
 import { PermissionEditor } from '../PermissionEditor';
 import { useLiveRefetch } from '../live';
@@ -88,8 +88,14 @@ export interface EditorCtx { roles: RoleDto[]; groups: GroupDto[]; catalog: Perm
 export function UserList({ users, groups, onOpen, onChange }: {
   users: UserDto[]; groups: GroupDto[]; onOpen: (u: UserDto) => void; onChange: () => void;
 }) {
-  const list = usePaged(users, matchUser, PAGE_SIZE);
   const groupName = (id: number) => groups.find((g) => g.id === id)?.name ?? `#${id}`;
+  const sort = useSort(users, {
+    user: (u) => u.username,
+    roles: (u) => u.roles.join(', '),
+    pools: (u) => (u.allGroups ? 'all groups' : (u.effectiveGroups ?? u.allowedGroups).map(groupName).join(', ')),
+    spend: (u) => u.todayCost,
+  });
+  const list = usePaged(sort.rows, matchUser, PAGE_SIZE);
   return (
     <>
       <div className="list-tools">
@@ -97,9 +103,13 @@ export function UserList({ users, groups, onOpen, onChange }: {
           count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "user" : "users"}`} />
       </div>
       {list.rows.length === 0 ? <p className="hint">No users match.</p> : (
-        <div className="ulist" role="list">
-          <div className="ulist-head" aria-hidden="true">
-            <span>User</span><span>Roles</span><span className="col-groups">Pools</span><span>Today <span className="hint">UTC</span></span><span>On</span>
+        // a grid, so the table semantics are spelled out: that's what lets the headers carry aria-sort
+        <div className="ulist" role="table" aria-label="Users">
+          <div className="ulist-head" role="row">
+            <SortCell k="user" sort={sort}>User</SortCell><SortCell k="roles" sort={sort}>Roles</SortCell>
+            <SortCell k="pools" sort={sort} className="col-groups">Pools</SortCell>
+            <SortCell k="spend" sort={sort}>Today <span className="hint">UTC</span></SortCell>
+            <span role="columnheader" className="col-on">On</span>
           </div>
           {list.rows.map((u) => {
             const pools = u.allGroups ? <span className="badge accent">all groups</span>
@@ -107,24 +117,24 @@ export function UserList({ users, groups, onOpen, onChange }: {
                 ? <div className="pillrow">{(u.effectiveGroups ?? u.allowedGroups).map((g) => <span key={g} className="grouptag">{groupName(g)}</span>)}</div>
                 : <span className="hint">ungrouped only</span>;
             return (
-              <div key={u.id} className="ulist-row" role="listitem" tabIndex={0}
+              <div key={u.id} className="ulist-row" role="row" tabIndex={0}
                 onClick={() => onOpen(u)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(u); }}>
-                <span className="col-user">
+                <span className="col-user" role="cell">
                   <b>{u.username}</b>
                   {u.ssoLinked && <span className="badge accent" title="Linked to an SSO identity">SSO</span>}
                   {!u.enabled && <span className="badge muted">disabled</span>}
                   {u.email && <span className="hint ellipsis">{u.email}</span>}
                 </span>
-                <span className="col-roles">
+                <span className="col-roles" role="cell">
                   {u.roles.length ? <div className="pillrow">{u.roles.map((r) => <span key={r} className="grouptag">{r}</span>)}</div> : <span className="hint">no roles</span>}
                 </span>
-                <span className="col-groups">{pools}</span>
-                <span className="col-spend">
+                <span className="col-groups" role="cell">{pools}</span>
+                <span className="col-spend" role="cell">
                   {u.dailyCostLimit == null
                     ? <><b>{fmtUsd(u.todayCost)}</b> <span className="hint">{fmtTokens(u.todayInputTokens + u.todayOutputTokens)} tok</span></>
                     : <BudgetCell used={u.todayCost} limit={u.dailyCostLimit} />}
                 </span>
-                <span className="col-on" onClick={(e) => e.stopPropagation()}>
+                <span className="col-on" role="cell" onClick={(e) => e.stopPropagation()}>
                   <Switch checked={u.enabled} onChange={async (v) => { await api.updateUser(u.id, { enabled: v }); onChange(); }} />
                 </span>
               </div>
@@ -152,12 +162,22 @@ function limitSummary(r: RoleDto): string {
 }
 
 export function RoleList({ roles, groups, onOpen }: { roles: RoleDto[]; groups: GroupDto[]; onOpen: (r: RoleDto) => void }) {
-  const list = usePaged(roles, matchRole, PAGE_SIZE);
+  // cards, not columns: the sort keys sit in the toolbar instead of a header row
+  const sort = useSort(roles, { name: (r) => r.name, rank: (r) => r.rank ?? 0, users: (r) => r.userCount ?? 0 });
+  const list = usePaged(sort.rows, matchRole, PAGE_SIZE);
   return (
     <>
       <div className="list-tools">
         <ListSearch value={list.q} onChange={list.setQ} placeholder="Search roles…"
           count={list.q ? `${list.matched} of ${list.total}` : `${list.total} ${list.total === 1 ? "role" : "roles"}`} />
+        {roles.length > 1 && (
+          <div className="sort-bar" role="group" aria-label="Sort roles">
+            <span className="hint">Sort</span>
+            <SortButton k="name" sort={sort} pressed>Name</SortButton>
+            <SortButton k="rank" sort={sort} pressed>Rank</SortButton>
+            <SortButton k="users" sort={sort} pressed>Users</SortButton>
+          </div>
+        )}
       </div>
       {list.rows.length === 0 ? <p className="hint">No roles match.</p> : (
         <div className="rlist" role="list">
@@ -539,6 +559,11 @@ function UserAccountsModal({ user, onClose }: { user: UserDto; onClose: () => vo
   async function del(a: AccountDto) { if (confirm(`Delete ${user.username}'s account "${a.name}"?`)) setStats(await api.deleteUserAccount(user.id, a.id)); }
   async function share(a: AccountDto, until: string | null) { try { setErr(null); setStats(await api.shareUserAccount(user.id, a.id, until)); } catch (e: any) { setErr(e.message); } }
   const pct = (f: number | null | undefined) => (f != null ? `${Math.round(f * 100)}%` : '—');
+  const sort = useSort(stats?.accounts ?? [], {
+    prio: (a) => a.priority, name: (a) => a.name, type: (a) => a.type,
+    five: (a) => (a.type === 'API_KEY' ? null : a.fiveHour?.usageFraction),
+    weekly: (a) => (a.type === 'API_KEY' ? null : a.weekly?.usageFraction), cost: (a) => a.totalCost,
+  });
 
   return (
     <Modal title={`${user.username} · personal accounts`} onClose={onClose} width={640}
@@ -548,9 +573,12 @@ function UserAccountsModal({ user, onClose }: { user: UserDto; onClose: () => vo
         : stats.accounts.length === 0 ? <p className="hint">This user has no personal accounts.</p> : (
           <div className="tablewrap">
             <table>
-              <thead><tr><th>Prio</th><th>Name</th><th>Type</th><th>5h</th><th>Weekly</th><th>Cost</th><th>On</th><th></th></tr></thead>
+              <thead><tr><SortTh k="prio" sort={sort} className="num">Prio</SortTh><SortTh k="name" sort={sort}>Name</SortTh>
+                <SortTh k="type" sort={sort}>Type</SortTh><SortTh k="five" sort={sort} className="num">5h</SortTh>
+                <SortTh k="weekly" sort={sort} className="num">Weekly</SortTh><SortTh k="cost" sort={sort} className="num">Cost</SortTh>
+                <th>On</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
-                {stats.accounts.map((a) => (
+                {sort.rows.map((a) => (
                   <tr key={a.id}>
                     <td className="num">{a.priority}</td>
                     <td><b>{a.name}</b></td>

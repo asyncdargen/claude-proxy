@@ -3,7 +3,7 @@
 // admin oversight view on the Users page.
 import { ReactNode, useEffect, useState } from 'react';
 import { AccountDto, AccountKind, AccountProxyDto, ApiAuthStyle, ApiKeyMode, api, fmtDuration, fmtReset, fmtTokens, fmtUsd, GroupDto, OverageDto, PoolStats, ProxyType, WindowLimitDto } from './api';
-import { fmtDate, ListSearch, Modal, NumberInput, Pager, Segmented, Switch, usePaged, Wizard, WizardStep } from './ui';
+import { fmtDate, ListSearch, Modal, NumberInput, Pager, Segmented, SortTh, Switch, usePaged, useSort, Wizard, WizardStep } from './ui';
 
 /** The scope-specific API calls a table/modal needs. Bound to the global or personal endpoints. */
 export interface AccountApi {
@@ -397,7 +397,18 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
   const [filters, setFilters] = useState<AccountFilters>(NO_FILTERS);
   const now = useNow();
   const filtered = accounts.filter((a) => passesFilters(a, filters, now));
-  const list = usePaged(filtered, (a, q) => matchesQuery(a, q, groupName(a.groupId) ?? undefined));
+  // the incoming order (by priority) is the table's own; a header click re-sorts on top of it
+  const sort = useSort(filtered, {
+    prio: (a) => a.priority,
+    name: (a) => a.name,
+    owner: (a) => a.ownerName ?? (a.ownerId != null ? `#${a.ownerId}` : null),
+    group: (a) => (a.groupId != null ? groupName(a.groupId) ?? `#${a.groupId}` : null),
+    five: (a) => (a.fiveHourLimited === false ? null : a.fiveHour?.usageFraction),
+    weekly: (a) => a.weekly?.usageFraction,
+    total: (a) => a.totalInputTokens + a.totalOutputTokens + a.totalCacheReadTokens + a.totalCacheWriteTokens,
+    status: (a) => a.health,
+  });
+  const list = usePaged(sort.rows, (a, q) => matchesQuery(a, q, groupName(a.groupId) ?? undefined));
   const setFilter = (patch: Partial<AccountFilters>) => { setFilters({ ...filters, ...patch }); list.setPage(0); };
   const plans = Array.from(new Set(accounts.map(planOf)));
   const narrowed = list.q.trim() !== '' || filters.health !== 'all' || filters.plan !== 'all' || filters.enabled !== 'all';
@@ -425,9 +436,10 @@ export function AccountsTable({ accounts, activeAccountId = null, groups, showGr
       <table className="acct-table rtable">
         <thead>
           <tr>
-            <th className="num col-md" title="Priority">Prio</th><th>Name</th>{showOwner && <th>Owner</th>}{showGroup && <th className="col-lg">Group</th>}
-            <th>5-hour</th><th>Weekly</th>
-            <th className="num col-xl">Total</th><th>Status</th>{canManage && <th><span className="sr-only">Actions</span></th>}
+            <SortTh k="prio" sort={sort} className="num col-md" title="Priority">Prio</SortTh><SortTh k="name" sort={sort}>Name</SortTh>
+            {showOwner && <SortTh k="owner" sort={sort}>Owner</SortTh>}{showGroup && <SortTh k="group" sort={sort} className="col-lg">Group</SortTh>}
+            <SortTh k="five" sort={sort}>5-hour</SortTh><SortTh k="weekly" sort={sort}>Weekly</SortTh>
+            <SortTh k="total" sort={sort} className="num col-xl">Total</SortTh><SortTh k="status" sort={sort}>Status</SortTh>{canManage && <th><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
