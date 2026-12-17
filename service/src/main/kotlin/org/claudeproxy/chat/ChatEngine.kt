@@ -186,7 +186,7 @@ class ChatEngine(
             .toString().toByteArray()
 
         val access = org.claudeproxy.access.Access.of(user.id)
-        val allowedGroups: Set<Int>? = access?.allowedGroups ?: emptySet()
+        val allowedGroups = groupScopeOf(access)
         val allowGlobal = access?.allowGlobal ?: false
         val personalFirst = !UserRepo.preferGlobalPoolOf(user.id)
 
@@ -499,7 +499,7 @@ class ChatEngine(
      */
     private suspend fun utilityCall(user: UserAuth, body: JsonObject): String? {
         val access = org.claudeproxy.access.Access.of(user.id)
-        val allowedGroups: Set<Int>? = access?.allowedGroups ?: emptySet()
+        val allowedGroups = groupScopeOf(access)
         val allowGlobal = access?.allowGlobal ?: false
         // Same daily chat limit as a turn: compaction (`/continue`) is a full model call over the
         // transcript, and the chores are billed as chat too. Over the limit only the user's own
@@ -541,3 +541,11 @@ class ChatEngine(
         out.flush()
     }
 }
+
+/**
+ * The account groups a chat user may route through. `null` from [EffectiveAccess] means every
+ * group (admins, all-groups roles) and must stay `null`: folding it into an empty set left admins
+ * with only the ungrouped accounts, so a pool made entirely of groups answered "no account".
+ */
+internal fun groupScopeOf(access: org.claudeproxy.access.EffectiveAccess?): Set<Int>? =
+    if (access == null) emptySet() else access.allowedGroups
