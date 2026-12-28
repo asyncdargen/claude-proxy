@@ -29,7 +29,7 @@ nginx -t -q
 
 # Both binaries read PORT, so each gets its own; the service binds loopback only — nginx is
 # the single door into the container.
-env BIND_HOST=127.0.0.1 PORT=8787 java ${JAVA_OPTS:-} -jar /app/app.jar &
+env BIND_HOST=127.0.0.1 PORT=8787 java -XX:+ExitOnOutOfMemoryError ${JAVA_OPTS:-} -jar /app/app.jar &
 service_pid=$!
 env PORT=9000 SERVICE_URL=http://127.0.0.1:8787 /usr/local/bin/gateway &
 gateway_pid=$!
