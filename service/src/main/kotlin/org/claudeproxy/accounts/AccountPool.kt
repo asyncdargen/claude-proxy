@@ -6,6 +6,7 @@ import org.claudeproxy.model.AccountHealth
 import org.claudeproxy.model.AccountType
 import org.claudeproxy.model.LimitState
 import org.claudeproxy.model.LimitStatus
+import org.claudeproxy.repo.UsageRepo
 import org.slf4j.LoggerFactory
 import java.time.Instant
 
@@ -29,6 +30,7 @@ class AccountPool {
             accounts = AccountRepo.loadAll().associate { (rt, _) -> rt.id to rt }
             log.info("Loaded {} accounts", accounts.size)
         }
+        UsageRepo.dashboardUsage.invalidate()
         org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.PoolReloaded)
     }
 

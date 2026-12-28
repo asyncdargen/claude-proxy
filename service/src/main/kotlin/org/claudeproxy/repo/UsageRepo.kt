@@ -89,6 +89,7 @@ class Totals(
 }
 
 object UsageRepo {
+    internal val dashboardUsage = PoolUsageCache { totalsPerAccount() }
     private val log = org.slf4j.LoggerFactory.getLogger(UsageRepo::class.java)
     private val spendLocks = Array(64) { Any() }
 
@@ -145,7 +146,8 @@ object UsageRepo {
                 if (persist(ts)) MemoryCache.incrExistingByFloat(spendKey(userId, source, ts), cost)
             }
         }
-        // Outside the spend lock: stats pages refetch on this instead of polling.
+        // Invalidate before publishing so the resulting live refresh sees the committed usage.
+        dashboardUsage.invalidate()
         org.claudeproxy.live.LiveBus.publish(org.claudeproxy.live.LiveEvent.UsageRecorded(source, userId, accountId))
     }
 
@@ -543,8 +545,10 @@ object UsageRepo {
         acc.values.toList()
     }
 
-    fun clearAll(): Int = transaction { UsageEvents.deleteAll() }
-    fun clearUser(userId: Int): Int = transaction { UsageEvents.deleteWhere { UsageEvents.userId eq userId } }
+    fun clearAll(): Int = transaction { UsageEvents.deleteAll() }.also { dashboardUsage.invalidate() }
+    fun clearUser(userId: Int): Int = transaction {
+        UsageEvents.deleteWhere { UsageEvents.userId eq userId }
+    }.also { dashboardUsage.invalidate() }
 
     fun recent(limit: Int = 200): List<UsageEventDto> = transaction {
         val names = accountNames()

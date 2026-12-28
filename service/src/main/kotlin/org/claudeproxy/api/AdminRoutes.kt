@@ -144,8 +144,7 @@ private fun userToDto(user: org.claudeproxy.repo.UserAuth): UserDto = UserRepo.g
 private suspend fun buildPoolStats(pool: AccountPool): PoolStatsDto =
     assembleStats(
         runtimes = pool.snapshotGlobal(),
-        perAcc = UsageRepo.totalsPerAccount(),
-        poolWide = UsageRepo.poolTotals(),
+        perAcc = UsageRepo.dashboardUsage.get(),
         activeAccountId = pool.activeAccountId,
         nextFiveHourReset = pool.nextReset(WindowKind.FIVE_HOUR)?.toString(),
         nextWeeklyReset = pool.nextReset(WindowKind.WEEKLY)?.toString(),
@@ -158,14 +157,9 @@ private suspend fun buildOwnedStats(pool: AccountPool, userId: Int): PoolStatsDt
     val runtimes = pool.snapshotOwned(userId)
     val ids = runtimes.map { it.id }.toSet()
     val perAcc = UsageRepo.totalsForAccounts(ids)
-    val poolWide = perAcc.values.fold(Totals()) { a, b ->
-        Totals(a.requests + b.requests, a.input + b.input, a.output + b.output,
-            a.cacheRead + b.cacheRead, a.cacheWrite + b.cacheWrite, a.cost + b.cost)
-    }
     return assembleStats(
         runtimes = runtimes,
         perAcc = perAcc,
-        poolWide = poolWide,
         activeAccountId = pool.activeAccountId.takeIf { it in ids },
         nextFiveHourReset = pool.nextResetOwned(userId, WindowKind.FIVE_HOUR)?.toString(),
         nextWeeklyReset = pool.nextResetOwned(userId, WindowKind.WEEKLY)?.toString(),
@@ -177,12 +171,16 @@ private suspend fun buildOwnedStats(pool: AccountPool, userId: Int): PoolStatsDt
 private fun assembleStats(
     runtimes: List<AccountRuntime>,
     perAcc: Map<Int, Totals>,
-    poolWide: Totals,
     activeAccountId: Int?,
     nextFiveHourReset: String?,
     nextWeeklyReset: String?,
     active: org.claudeproxy.datapath.ActiveSessions.Counts,
 ): PoolStatsDto {
+    // Both views derive the headline and account rows from the same usage snapshot.
+    val poolWide = perAcc.values.fold(Totals()) { a, b ->
+        Totals(a.requests + b.requests, a.input + b.input, a.output + b.output,
+            a.cacheRead + b.cacheRead, a.cacheWrite + b.cacheWrite, a.cost + b.cost)
+    }
     val createdAt = AccountRepo.createdAtMap()
     val accounts = runtimes.map { rt ->
         rt.toDto(createdAt[rt.id]?.toString() ?: Instant.now().toString(), perAcc[rt.id] ?: Totals())

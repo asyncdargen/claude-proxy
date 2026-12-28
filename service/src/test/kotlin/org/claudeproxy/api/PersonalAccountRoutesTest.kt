@@ -38,7 +38,9 @@ import org.claudeproxy.model.AccountType
 import org.claudeproxy.model.LimitState
 import org.claudeproxy.model.WindowKind
 import org.claudeproxy.model.WindowLimit
+import org.claudeproxy.repo.BilledUsage
 import org.claudeproxy.repo.RoleRepo
+import org.claudeproxy.repo.UsageRepo
 import org.claudeproxy.repo.UserRepo
 import java.time.Instant
 import kotlin.test.*
@@ -106,7 +108,13 @@ class PersonalAccountRoutesTest {
                 }
 
                 // the pool figures keep counting the shared pool only
+                UsageRepo.record(aliceAcc, alice, BilledUsage(input = 500), 200, null)
+                UsageRepo.record(shared, alice, BilledUsage(input = 17), 200, null)
+                UsageRepo.record(shared, bob, BilledUsage(input = 25), 200, null, source = "routing")
                 val global = Json.parseToJsonElement(as_("admin").get("/api/accounts").bodyAsText()).jsonObject
+                assertEquals(2, global["totalRequests"]!!.jsonPrimitive.int)
+                assertEquals(42, global["totalInputTokens"]!!.jsonPrimitive.int)
+                assertEquals(42, global["accounts"]!!.jsonArray.single().jsonObject["totalInputTokens"]!!.jsonPrimitive.int)
                 assertEquals(1, global["totalAccounts"]!!.jsonPrimitive.int)
                 assertEquals(listOf(shared), global["accounts"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.int })
 

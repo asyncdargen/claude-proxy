@@ -34,4 +34,5 @@ EXPOSE 8787
 VOLUME /data
 HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=10 \
     CMD curl -fsS http://127.0.0.1:8787/healthz || exit 1
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# Let the container restart policy recover a JVM whose HTTP workers ran out of heap.
+ENTRYPOINT ["java", "-XX:+ExitOnOutOfMemoryError", "-jar", "app.jar"]
